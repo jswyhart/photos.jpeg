@@ -109,6 +109,11 @@
     function zoomPercent() { return Math.round(mainPane().scale * (window.devicePixelRatio || 1) * 100); }
 
     /* ---------------- rendering ---------------- */
+    /** The chosen mask changes nothing yet (all its sliders at 0): it is tinted so that it can be seen at all. */
+    function maskFresh() {
+      const ms = st.photo && st.photo.settings.masks, m = ms && ms[st.maskIdx];
+      return !!m && m.visible !== false && !Object.values(m.adj || {}).some(v => v);
+    }
     function geoSig(s) { return JSON.stringify([s.geo, s.transform, s.lens.distortion, s.lens.fisheye, s.lens.pr, s.lens.p1, s.lens.p2, s.lens.p3, s.lens.p4, st.tool === 'crop']); }
     function renderOpts(extra) {
       // soft proof: the picture as an sRGB file or screen will show it, with what sRGB cannot hold marked
@@ -120,7 +125,7 @@
         // crop override must be expressed for the level being rendered; normalized so identical
         if (s) o.cropOverride = P.rotatedBounds(s.proxy.width, s.proxy.height, st.photo.settings.geo);
       }
-      if (st.tool === 'mask' && (st.maskOverlay || st.maskPainting) && st.maskIdx >= 0) o.overlayMask = st.maskIdx;
+      if (st.tool === 'mask' && (st.maskOverlay || st.maskPainting || maskFresh()) && st.maskIdx >= 0) o.overlayMask = st.maskIdx;
       return Object.assign(o, extra || {});
     }
     function levelCropOverride(level, src) {
@@ -1399,6 +1404,7 @@
         events.emit('masks');
         return m;
       },
+      maskFresh,
       startMask(type) { st.maskCreate = type; if (st.tool !== 'mask') api.setTool('mask'); setCursor(); events.emit('masks'); },
       selectMask(i) { st.maskIdx = i; update('commit'); events.emit('masks'); },
       setMaskOverlay(b) { st.maskOverlay = b; update('commit'); events.emit('masks'); },   // the pane's checkbox follows the O key

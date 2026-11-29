@@ -1315,9 +1315,10 @@
         row('Wide colour for new photos', 'RAW photos and photos saved in Display P3 (most phones) that are added from now on are edited in Display P3. Each photo can be switched in Develop → Calibration.', chk('raw.wide', true)),
         ...(API.watchFolder ? [row('Watched folder', 'Photos that appear in this folder (and the folders inside it) are added to the catalog by themselves: a card reader, a phone sync, a tethering program.', (() => {
           const cur = Cat.pref('import.watch', ''), lab = h('span', { class: 'muted small', style: { marginRight: '8px' } }, cur || 'none');
+          const stop = h('button', { class: 'btn sm', style: { marginLeft: '4px' }, onclick: async () => { await API.watchFolder(''); Cat.setPref('import.watch', ''); lab.textContent = 'none'; stop.disabled = true; } }, 'Stop');
+          stop.disabled = !cur;
           return h('span', null, lab,
-            h('button', { class: 'btn sm', onclick: async () => { const d = await API.chooseDirectory(Cat.pref('import.watch', '')); if (!d) return; try { await API.watchFolder(d); Cat.setPref('import.watch', d); lab.textContent = d; UI.toast('Watching ' + d, 'folder-open'); } catch (e) { UI.toast(String(e.message || e), 'triangle-exclamation'); } } }, 'Choose…'),
-            h('button', { class: 'btn sm', style: { marginLeft: '4px' }, onclick: async () => { await API.watchFolder(''); Cat.setPref('import.watch', ''); lab.textContent = 'none'; } }, 'Stop'));
+            h('button', { class: 'btn sm', onclick: async () => { const d = await API.chooseDirectory(Cat.pref('import.watch', '')); if (!d) return; try { await API.watchFolder(d); Cat.setPref('import.watch', d); lab.textContent = d; stop.disabled = false; UI.toast('Watching ' + d, 'folder-open'); } catch (e) { UI.toast(String(e.message || e), 'triangle-exclamation'); } } }, 'Choose…'), stop);
         })())] : []),
         ...(API.listBackups ? [row('Catalog backups', 'A copy of the catalog is kept every day; restore one, or make one now.', h('button', { class: 'btn sm', onclick: () => catalogBackups() }, 'Backups…'))] : []),
         ...(API.cleanStore ? [row('Catalog clean-up', 'Remove previews, mask shapes and filled pieces that nothing in the catalog uses any more.', h('button', { class: 'btn sm', onclick: () => cleanCatalog() }, 'Clean up…'))] : []),

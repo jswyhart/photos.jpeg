@@ -781,6 +781,35 @@ test('Lytro light-field files: a made-up file is read, developed in colour, and 
   return `edge ${r.edgeSharp} px in focus, ${r.edgeSoft} px refocused, ${r.edgeAll} px all in focus`;
 });
 
+test('the map: "Show in grid" narrows the grid, and says why it is empty; a mask that changes nothing yet is tinted', async () => {
+  const r = await page(async () => {
+    const App = PJ.App, Cat = PJ.Catalog, V = App.viewer, w = (ms) => new Promise(r => setTimeout(r, ms));
+    App.runCommand('library'); App.library.setSource('all'); App.refresh();
+    const n0 = App.visible().length, two = Cat.state.photos.filter(p => p.kind !== 'video').slice(0, 2), kept = two.map(p => p.exif && p.exif.gps);
+    const had = Cat.state.photos.map(p => p.exif && p.exif.gps); Cat.state.photos.forEach(p => { if (p.exif) delete p.exif.gps; });
+    App.setModule('map'); App.refresh(); await w(200);
+    const emptyNote = !document.querySelector('.map-none').classList.contains('hidden');
+    two.forEach((p, i) => { p.exif = p.exif || {}; p.exif.gps = { lat: 47.6 + i * 0.01, lon: -122.3 }; });
+    App.refresh(); await w(200);
+    const note = !document.querySelector('.map-none').classList.contains('hidden');
+    App.library.setGeoFilter(two.map(p => p.id)); await w(300);
+    const narrowed = App.visible().length, mode = App.library.view.mode;
+    App.library.setGeoFilter(null); await w(200);
+    const cleared = App.visible().length;
+    Cat.state.photos.forEach((p, i) => { if (p.exif) { if (had[i]) p.exif.gps = had[i]; else delete p.exif.gps; } });
+    App.refresh();
+    // a mask whose sliders are all at 0 is tinted so that it can be seen
+    const p = two[0]; App.selectIds([p.id]); App.setModule('develop'); await w(600);
+    const before = PJ.Pipeline.clone(p.settings.masks || []);
+    p.settings.masks = [{ id: 'mk_t', name: 'T', type: 'linear', x0: 0.5, y0: 0.2, x1: 0.5, y1: 0.6, adj: PJ.Pipeline.defaultLocalAdj() }];
+    V.setTool('mask'); V.st.maskIdx = 0;
+    const fresh = V.maskFresh(); p.settings.masks[0].adj.exposure = 1; const used = V.maskFresh();
+    V.setTool('none'); p.settings.masks = before; V.update('commit'); App.runCommand('library');
+    return { n0, emptyNote, note, narrowed, mode, cleared, fresh, used };
+  });
+  assert(r.emptyNote && !r.note && r.narrowed === 2 && r.mode === 'grid' && r.cleared === r.n0 && r.fresh === true && r.used === false, JSON.stringify(r));
+});
+
 test('stacks collapse and reopen', async () => {
   const r = await page(async () => {
     const App = PJ.App, Cat = PJ.Catalog, w = (ms) => new Promise(r => setTimeout(r, ms));

@@ -396,7 +396,7 @@
     }
 
     /* ---------------- TOP: filter bar ---------------- */
-    const search = h('input', { type: 'search', placeholder: 'Search name, keyword, camera…', style: { width: '190px' } });
+    const search = h('input', { type: 'search', placeholder: 'Search name, keyword, camera…', style: { width: '190px', minWidth: '60px', flex: '0 1 190px' } });
     search.addEventListener('input', UI.debounce(() => { view.text = search.value; app.refresh(); }, 150));
     search.addEventListener('keydown', (e) => { if (e.key === 'Escape') { search.value = ''; view.text = ''; app.refresh(); search.blur(); } e.stopPropagation(); });
     const flagSel = h('select', { title: 'Flag filter' },
@@ -439,9 +439,11 @@
       view.geoIds = ids && ids.length ? new Set(ids) : null;
       geoChip.classList.toggle('hidden', !view.geoIds);
       geoChip.replaceChildren(icon('location-dot'), ` ${view.geoIds ? view.geoIds.size : 0} from map `, icon('xmark'));
-      if (view.geoIds) setMode('grid'); else app.refresh();
+      if (view.geoIds) setMode('grid');   // back to the grid (this only swaps what is on screen)…
+      app.refresh();                       // …and the list is worked out again with the new filter
     }
-    topbar.append(icon('magnifying-glass', 'muted'), search, flagSel, ratingSel, labelBox, kindSel, resetF, geoChip, h('span', { class: 'spacer' }), h('label', { class: 'lbl' }, 'Sort'), sortSel, dirBtn);
+    topbar.append(icon('magnifying-glass', 'muted'), search, flagSel, ratingSel, labelBox, kindSel, resetF, geoChip, h('span', { class: 'spacer' }), h('label', { class: 'lbl', style: { flexShrink: 0 } }, 'Sort'), sortSel, dirBtn);
+    [flagSel, ratingSel, kindSel, sortSel, dirBtn, resetF, geoChip, labelBox].forEach(x => { x.style.flexShrink = '0'; });
 
     /* ---------------- BOTTOM ---------------- */
     const sizeRange = h('input', { type: 'range', min: 100, max: 360, value: view.cell, style: { width: '140px', accentColor: '#4f8ff7' } });

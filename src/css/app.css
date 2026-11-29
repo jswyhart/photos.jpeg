@@ -579,6 +579,9 @@ body.touch select, body.touch input[type="text"], body.touch input[type="search"
 .map-popup .mp-t img { width: 100%; height: 100%; object-fit: cover; }
 .map-popup .mp-more { width: 56px; height: 56px; display: grid; place-items: center; color: var(--muted); font-size: 12px; }
 .btn.chip { border-radius: 999px; }
+.map-none { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; max-width: 420px; background: rgba(29,30,34,.94); border: 1px solid var(--border); border-radius: 8px; padding: 14px 18px; font-size: 12.5px; line-height: 1.5; color: var(--text-2); text-align: center; pointer-events: none; }
+.mask-how { margin: 2px 0 6px; padding: 7px 9px; border-radius: 6px; background: rgba(79,143,247,.14); border: 1px solid rgba(79,143,247,.45); color: var(--text); font-size: 11.5px; line-height: 1.45; }
+.map-none b { display: block; color: var(--text); font-size: 13.5px; margin-bottom: 4px; }
 
 /* ---------- Duplicates ---------- */
 .dupes { display: flex; flex-direction: column; gap: 10px; }

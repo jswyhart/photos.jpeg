@@ -507,12 +507,16 @@
       if (v !== '') { Object.assign(o, Cat.state.exportPresets[+v].settings); m.close(); openDialog(photos); }
     });
 
+    const subTxt = txt('subfolder', 'Edited');
+    const tiffField = field('TIFF bit depth', sel('tiffBits', [['8', '8 bits per channel'], ['16', '16 bits per channel (full size only)']]));
+    const qualityField = h('div', { class: 'field' }, h('span', null, 'Quality'), qualityRow);
+    const metaField = field('Metadata', sel('metadata', [['all', 'Include camera metadata (EXIF)'], ['none', 'Strip all metadata']]));
     const body = h('div', null,
       h('div', { class: 'section-title' }, 'Export location'),
       h('div', { class: 'form-grid' },
         field('Export to', destSel),
         h('div', { class: 'field' }, h('span', null, 'Folder'), h('div', { class: 'row' }, folderLabel, API.isDesktop ? chooseBtn : null)),
-        h('div', { class: 'row full' }, chk('useSub', 'Put in subfolder:'), txt('subfolder', 'Edited'))),
+        h('div', { class: 'row full' }, chk('useSub', 'Put in subfolder:'), subTxt)),
       h('div', { class: 'section-title' }, 'File naming'),
       h('div', { class: 'form-grid' },
         field('Template', txt('template', '{name}')),
@@ -523,10 +527,8 @@
       h('div', { class: 'section-title' }, 'File settings'),
       h('div', { class: 'form-grid' },
         field('Format', sel('format', [['jpeg', 'JPEG'], ['png', 'PNG (lossless)'], ['webp', 'WebP'], ['tiff', 'TIFF (uncompressed)'], ['jxl', 'JPEG XL (smaller than JPEG; quality 100 is lossless)'], ...(API.encodeImage ? [['avif', 'AVIF (small files; slow to write)']] : [])])),
-        field('TIFF bit depth', sel('tiffBits', [['8', '8 bits per channel'], ['16', '16 bits per channel (full size only)']])),
         field('Colour space', sel('colorSpace', [['srgb', 'sRGB'], ['p3', 'Display P3'], ['adobe', 'Adobe RGB (1998)']])),
-        h('div', { class: 'field' }, h('span', null, 'Quality'), qualityRow),
-        field('Metadata', sel('metadata', [['all', 'Include camera metadata (EXIF) in JPEG'], ['none', 'Strip all metadata']]))),
+        qualityField, tiffField, metaField),
       hasVideo ? h('div', { class: 'section-title' }, 'Video') : null,
       hasVideo ? h('div', { class: 'form-grid' },
         field('Export videos as', sel('videoMode', [['video', 'Graded video (MP4)'], ['still', 'Still of the current frame (uses File settings)']])),
@@ -552,7 +554,11 @@
       folderLabel.title = folderLabel.textContent;
       chooseBtn.disabled = o.dest === 'same';
       qVal.textContent = `${o.quality}`;
-      qualityRow.style.opacity = ['jpeg', 'webp', 'jxl', 'avif'].includes(o.format) ? 1 : 0.35;
+      // only what the chosen format uses: quality for the lossy ones, bit depth for TIFF, camera data where it can be stored
+      qualityField.style.display = ['jpeg', 'webp', 'jxl', 'avif'].includes(o.format) ? '' : 'none';
+      tiffField.style.display = o.format === 'tiff' ? '' : 'none';
+      metaField.style.display = ['jpeg', 'jxl'].includes(o.format) ? '' : 'none';
+      subTxt.disabled = !o.useSub; subTxt.style.opacity = o.useSub ? 1 : 0.45;
       rzBox.replaceChildren(rzInputs[o.resize] || h('span', { class: 'muted' }, 'Full resolution'));
       wmBox.style.display = o.wm ? '' : 'none';
       const p = photos[0];

@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+**Better**
+- Masks: a new mask is tinted red until one of its sliders is moved, so it can be seen where it acts; after picking Linear, Radial or Brush the panel says what to do next
+- Map: when none of the photos shown has a location, the map says so instead of showing an empty world; "Show all photos" keeps the top marker fully in view
+- Export: only the settings that apply to the chosen format are shown (quality, TIFF bit depth, camera metadata)
+- Library: the sort controls stay in view when the toolbar is full
+
+**Fixed**
+- Map: "Show in grid" showed every photo instead of only the ones picked on the map
+- Preferences: "Stop" for the watched folder is greyed out when no folder is watched
+
 ## 2.4.1
 
 **Better**

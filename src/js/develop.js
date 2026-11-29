@@ -1138,7 +1138,9 @@
         });
         list.appendChild(item);
       });
-      if (!masks.length) list.appendChild(h('div', { class: 'muted', style: { padding: '4px 2px 6px' } }, 'No masks yet. Pick a type above, then drag (or paint) on the photo.'));
+      const HOW = { linear: 'Now drag across the photo: the adjustment is full where you start and fades out where you let go.', radial: 'Now drag on the photo to draw the oval the adjustment acts in.', brush: 'Now paint on the photo. Alt erases, the mouse wheel changes the brush size.' };
+      if (st.maskCreate && HOW[st.maskCreate]) list.appendChild(h('div', { class: 'mask-how' }, icon('arrow-pointer'), ' ', HOW[st.maskCreate], ' Esc cancels.'));
+      else if (!masks.length) list.appendChild(h('div', { class: 'muted', style: { padding: '4px 2px 6px' } }, 'No masks yet. Pick a type above, then drag (or paint) on the photo.'));
       const overlay = UI.checkbox('Show overlay (O)', st.maskOverlay, (b) => viewer.setMaskOverlay(b));
       toolPane.append(
         h('h4', null, icon('circle-half-stroke'), 'Masking', h('span', { class: 'spacer' }), overlay.el),
@@ -1209,6 +1211,7 @@
         shape.append(h('div', { class: 'sub' }, 'Combine'), h('div', { class: 'row', style: { marginBottom: '6px' } }, sel));
       }
       const adj = m.adj;
+      if (viewer.maskFresh() && !st.maskOverlay) shape.append(h('div', { class: 'muted small', style: { margin: '2px 0 6px' } }, 'The red tint shows where this mask acts. It goes away when you move one of the sliders below.'));
       const A = (key, label, min, max, rail, step) => mslider(label, () => adj[key] || 0, v => { adj[key] = v; }, min, max, 0, rail, step);
       toolPane.append(shape,
         h('div', { class: 'sub' }, 'Adjustments', h('button', { class: 'btn sm', style: { order: 2, marginLeft: 'auto' }, onclick: () => { m.adj = P.defaultLocalAdj(); Cat.commit(photo, 'Reset mask adjustments'); viewer.update('commit'); buildToolPane(); } }, 'Reset')),

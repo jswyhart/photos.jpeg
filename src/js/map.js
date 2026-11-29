@@ -30,7 +30,8 @@
     const zout = h('button', { class: 'btn icon sm', title: 'Zoom out' }, icon('minus'));
     const fitb = h('button', { class: 'btn icon sm', title: 'Show all photos' }, icon('expand'));
     const attrib = h('div', { class: 'map-attrib' }, '© OpenStreetMap contributors');
-    const el = h('div', { class: 'map-view hidden', tabindex: '0' }, tiles, canvas, h('div', { class: 'map-tools' }, zin, zout, fitb), info, attrib, popup);
+    const none = h('div', { class: 'map-none hidden' });
+    const el = h('div', { class: 'map-view hidden', tabindex: '0' }, tiles, canvas, h('div', { class: 'map-tools' }, zin, zout, fitb), info, attrib, none, popup);
 
     let z = 2, cx = TILE / 2, cy = TILE / 2; // centre in zoom-0 world pixels
     let points = [], clusters = [], noGps = 0, shown = false, fitted = false;
@@ -50,6 +51,10 @@
       }
       if (!fitted && points.length) { fit(); fitted = true; }
       info.replaceChildren(icon('location-dot'), ` ${points.length} on the map`, noGps ? h('span', { class: 'muted' }, ` · ${noGps} without location`) : null);
+      // nothing to show: say why, instead of an empty world
+      none.classList.toggle('hidden', points.length > 0);
+      if (!points.length) none.replaceChildren(h('b', null, list.length ? 'None of these photos has a location' : 'No photos here'),
+        h('div', null, list.length ? 'Photos show up on the map when the camera or phone stored where they were taken (GPS). ' + (list.length === Cat.state.photos.length ? '' : 'Other folders or collections may have some — choose All Photographs on the left to see every photo with a location.') : 'Choose another folder or collection on the left, or clear the filters above.'));
       draw();
     }
     function fit() {
@@ -58,8 +63,10 @@
       for (const q of points) { x0 = Math.min(x0, q.wx); x1 = Math.max(x1, q.wx); y0 = Math.min(y0, q.wy); y1 = Math.max(y1, q.wy); }
       const [w, hgt] = size();
       cx = (x0 + x1) / 2; cy = (y0 + y1) / 2;
-      const span = Math.max((x1 - x0) / Math.max(1, w - 120), (y1 - y0) / Math.max(1, hgt - 120), 1e-9);
+      // a marker stands about 60 px above its place: leave room for it at the top
+      const span = Math.max((x1 - x0) / Math.max(1, w - 120), (y1 - y0) / Math.max(1, hgt - 170), 1e-9);
       z = Math.max(MIN_Z, Math.min(15, Math.log2(1 / span)));
+      cy -= 30 / scale();
       draw();
     }
 
