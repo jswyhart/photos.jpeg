@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 2.6.1
 
 **New**
 - Layers: a Quick Selection tool (W): brush over a thing and the selection grows from the brush to its edges; Alt takes away. The magic wand is now on Shift+W
