@@ -315,7 +315,29 @@ public sealed class Bridge
                 Process.Start(new ProcessStartInfo(Log.File_) { UseShellExecute = true });
                 return true;
             }
-            case "checkForUpdates": form.BeginInvoke(() => form.CheckForUpdates(true)); return true;
+            // updates (Updater.cs); the editor shows them (src/js/updates.js)
+            case "updateCheck":
+            {
+                var current = Updater.Current.ToString(3);
+                if (!Updater.Configured) return new { supported = false, current, reason = Program.IsPackaged ? "store" : "off" };
+                var info = Updater.Latest = await Updater.Check();
+                return new { supported = true, current, latest = info?.Version.ToString(3) ?? "", notes = info?.Notes ?? "", changes = info?.Changes ?? [], how = "setup", canInstall = true };
+            }
+            case "updateDownload":
+            {
+                var info = Updater.Latest ?? await Updater.Check() ?? throw new IOException("There is no newer version to download.");
+                Updater.Downloaded = await Updater.Download(info, f => form.BeginInvoke(() => SendEvent("updateProgress", new { frac = f })));
+                Log.Info($"update {info.Version} downloaded and checked");
+                return new { ready = true, version = info.Version.ToString(3) };
+            }
+            case "updateInstall":
+            {
+                if (Updater.Downloaded is not { } file || !File.Exists(file)) throw new IOException("The update has not been downloaded yet.");
+                if (S(a, "when") == "onClose") { Updater.InstallOnClose = true; return new { scheduled = true }; }
+                Updater.InstallOnClose = false;
+                form.BeginInvoke(() => { Updater.Install(file, true); form.Close(); });   // the catalog is flushed first; Setup waits for the app to be gone
+                return new { installing = true };
+            }
             case "exportPresets":
             {
                 var items = new List<(string Id, string Name)>();

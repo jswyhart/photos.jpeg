@@ -146,6 +146,7 @@ enum MenuBuilder {
         // Help
         let help = NSMenu(title: "Help")
         help.addItem(cmd("Keyboard Shortcuts", "shortcuts", "/", [.command]))
+        help.addItem(cmd("Check for Updates…", "checkForUpdates"))
         help.addItem(cmd("Clean Up Catalog…", "cleanCatalog"))
         help.addItem(cmd("Catalog Backups…", "catalogBackups"))
         let folder = NSMenuItem(title: "Open Catalog Folder", action: #selector(AppDelegate.openCatalogFolder(_:)), keyEquivalent: "")

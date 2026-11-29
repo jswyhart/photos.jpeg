@@ -15,7 +15,6 @@ public sealed class MainForm : Form
     readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Background };
     readonly MenuStrip menu = new() { Dock = DockStyle.Top };
     readonly ToolStripMenuItem exportPresetMenu = new("Export with Preset") { Enabled = false };
-    readonly ToolStripMenuItem updateItem = new("Check for Updates…");
     Bridge? bridge;
     bool rendererReady, flushed, closing;
     readonly List<string> pendingOpen = [];
@@ -175,7 +174,6 @@ public sealed class MainForm : Form
         rendererReady = true;
         cardTimer.Tick -= OnCardTimer; cardTimer.Tick += OnCardTimer;
         cardTimer.Start();                       // a card that was already in when the app started
-        if (Updater.DueForCheck()) CheckForUpdates(false);
         if (pendingOpen.Count > 0) { bridge?.SendEvent("openPaths", pendingOpen.ToArray()); pendingOpen.Clear(); }
     }
 
@@ -225,6 +223,13 @@ public sealed class MainForm : Form
             return;
         }
         base.OnFormClosing(e);
+    }
+
+    /// <summary>An update that was put off until the app closes is installed now (Updater.cs).</summary>
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        base.OnFormClosed(e);
+        Updater.OnAppClosed();
     }
 
     // ---------------- window state ----------------
@@ -299,57 +304,6 @@ public sealed class MainForm : Form
     }
     static ToolStripSeparator Sep() => new();
 
-    /// <summary>
-    /// Help → Check for Updates. The quiet check (once a day at start-up) only says something when a
-    /// newer version exists; the menu command always answers.
-    /// </summary>
-    public async void CheckForUpdates(bool interactive)
-    {
-        const string title = "photos.jpeg";
-        var current = Updater.Current.ToString(3);
-        if (!Updater.Configured)
-        {
-            if (interactive) MessageBox.Show(this, $"This is photos.jpeg {current}.\n\n" + (Program.IsPackaged ? "This copy came from the Microsoft Store, which keeps it up to date." : "This build has no update address set, so it can't check for newer versions."), title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-        UpdateInfo? info;
-        try { info = await Updater.Check(); }
-        catch (Exception ex)
-        {
-            if (interactive) MessageBox.Show(this, "Couldn't check for updates.\n\n" + ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-        if (IsDisposed) return;
-        if (info == null)
-        {
-            if (interactive) MessageBox.Show(this, $"photos.jpeg {current} is the latest version.", title, MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-        updateItem.Text = $"Install Update {info.Version}…";
-        if (!interactive)
-        {
-            bridge?.SendEvent("notice", $"photos.jpeg {info.Version} is available — Help → Install Update");
-            return;
-        }
-        var notes = string.IsNullOrWhiteSpace(info.Notes) ? "" : info.Notes.Trim() + "\n\n";
-        if (MessageBox.Show(this, $"photos.jpeg {info.Version} is available (you have {current}).\n\n{notes}Download and install it now? photos.jpeg closes and reopens when it is done.",
-                title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-        var shown = Text;
-        try
-        {
-            updateItem.Enabled = false;
-            var file = await Updater.Download(info, p => { if (!IsDisposed) BeginInvoke(() => Text = $"Downloading update… {p:P0}"); });
-            Updater.Install(file);
-            Close(); // the catalog is flushed first; Setup waits for the app to be gone
-        }
-        catch (Exception ex)
-        {
-            Text = shown;
-            updateItem.Enabled = true;
-            MessageBox.Show(this, "The update could not be installed.\n\n" + ex.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-        }
-    }
-
     /// <summary>File → Export with Preset: the editor's built-in and saved export presets, one click each.</summary>
     public void SetExportPresets(List<(string Id, string Name)> presets)
     {
@@ -366,7 +320,6 @@ public sealed class MainForm : Form
     void BuildMenu()
     {
         menu.Renderer = new DarkMenuRenderer();
-        updateItem.Click += (_, _) => CheckForUpdates(true);
         menu.BackColor = DarkColors.Bar;
         menu.ForeColor = DarkColors.Text;
         menu.Items.AddRange([
@@ -463,7 +416,7 @@ public sealed class MainForm : Form
             Sub("&Help",
                 Cmd("Keyboard Shortcuts", "shortcuts", "Ctrl+/"),
                 Cmd("About photos.jpeg", "about"),
-                updateItem,
+                Cmd("Check for Updates…", "checkForUpdates"),
 Cmd("Clean Up Catalog…", "cleanCatalog"),
                 Cmd("Catalog Backups…", "catalogBackups"),
                 Item("Show Log", () => { Log.Info("log opened from the Help menu"); try { Process.Start(new ProcessStartInfo(Log.File_) { UseShellExecute = true }); } catch (Exception ex) { Log.Error("opening the log", ex); } }),

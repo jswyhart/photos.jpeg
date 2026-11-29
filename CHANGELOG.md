@@ -3,6 +3,9 @@
 ## Unreleased
 
 **New**
+- Updates are shown inside the app: a chip at the top when a newer version exists, what is new in it, the download's progress, and on Windows the choice to install now or when the app is closed next. Preferences → Updates turns the daily check off; a version can be skipped
+- The Mac and Android apps look for updates too (Help → Check for Updates, Preferences → Updates): the Mac app downloads the new disk image and opens it, the Android app hands the new version to Android's installer
+- Downloaded AI files are checked against what the installed version expects: an older or damaged copy is downloaded again, and files no version uses any more are removed
 - Layers: a new tab next to Library, Develop and Map for putting pictures together from layers — photos (their Develop edits stay live), colours, text and adjustment layers, each with opacity, one of 16 blend modes, a place (move, resize, turn, mirror) and a mask painted with a brush or cut out around the subject automatically. Compositions are kept in the catalog and exported at full size as JPEG, PNG or TIFF
 
 ## 2.4.3

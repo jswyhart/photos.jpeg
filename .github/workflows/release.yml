@@ -138,14 +138,20 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
           note="$(grep -m1 '^- ' notes.md | sed 's/^- //' | cut -c1-300)"
-          manifest() {   # <Setup file> <manifest file>
+          # every line of this version's change list ("- …"), for the "What is new" the app shows
+          awk -v v="## $v" '$0==v{on=1;next} /^## /{on=0} on && /^- /{sub(/^- /,""); print}' CHANGELOG.md | head -60 | jq -R . | jq -s . > changes.json
+          manifest() {   # <file to install> <manifest file>
             [ -f "dist/$1" ] || { echo "missing dist/$1"; exit 1; }
             sha="$(sha256sum "dist/$1" | cut -d' ' -f1)"
-            jq -n --arg version "$v" --arg url "$base/$1" --arg sha256 "$sha" --arg notes "$note" '{version:$version,url:$url,sha256:$sha256,notes:$notes}' > "dist/$2"
+            jq -n --arg version "$v" --arg url "$base/$1" --arg sha256 "$sha" --arg notes "$note" --slurpfile changes changes.json '{version:$version,url:$url,sha256:$sha256,notes:$notes,changes:$changes[0]}' > "dist/$2"
             cat "dist/$2"
           }
           manifest "photos.jpeg-Setup-$v-x64.exe" update.json
           manifest "photos.jpeg-Setup-$v-x64-lite.exe" update-lite.json
+          # the Mac and Android apps ask for their own (mac/Sources/Updater.swift, android …/Updater.kt)
+          manifest "photos.jpeg-$v-mac-universal.dmg" update-mac.json
+          apk="$(cd dist && ls photos.jpeg-*-android*.apk | head -1)"
+          manifest "$apk" update-android.json
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*

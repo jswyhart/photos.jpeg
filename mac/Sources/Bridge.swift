@@ -110,6 +110,14 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
                 return true
             }
 
+        // updates (Updater.swift); the editor shows them (src/js/updates.js)
+        case "updateCheck":
+            background(reply) { try Updater.check() }
+        case "updateDownload":
+            background(reply) { try Updater.download { f in DispatchQueue.main.async { self.app?.sendEvent("updateProgress", ["frac": f]) } } }
+        case "updateInstall":
+            background(reply) { try Updater.install() }
+
         case "modelStatus":
             background(reply) { store.modelStatus() }
 

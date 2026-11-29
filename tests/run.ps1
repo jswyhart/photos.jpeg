@@ -65,7 +65,8 @@ if (Test-Path $models) { New-Item -ItemType Directory (Join-Path $data 'models')
 function Start-App {
     $env:PJ_DATA_DIR = $data
     $env:PJ_WEB_ROOT = if ($Built) { $null } else { Join-Path $root 'src' }
-    $env:PJ_UPDATE_URL = $null
+    # the update check asks this computer, where the suite answers with a made-up release (never the real address)
+    $env:PJ_UPDATE_URL = "http://127.0.0.1:$($Port + 2)/update.json"
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port"
     $p = Start-Process $exe -PassThru
     foreach ($i in 1..40) { Start-Sleep -Milliseconds 500; try { Invoke-WebRequest "http://127.0.0.1:$Port/json" -UseBasicParsing -TimeoutSec 2 | Out-Null; break } catch { } }

@@ -44,20 +44,77 @@ static class Models
     static readonly HttpClient http = new() { Timeout = TimeSpan.FromMinutes(10) };
     static readonly SemaphoreSlim gate = new(1, 1);
 
-    /// The downloaded copy of a model, or null when there is none (or the name is not one of ours).
+    /// The downloaded copy of a model, or null when there is none, when the name is not one of ours, or when
+    /// the copy is not the file this version expects (an older model, a damaged file): that one counts as
+    /// missing, and the next download puts the right one in its place.
     public static string? Find(string name)
     {
         if (!Known.ContainsKey(name)) return null;
         var p = Path.Combine(Dir, name);
-        return File.Exists(p) ? p : null;
+        return File.Exists(p) && Valid(name, p) ? p : null;
+    }
+
+    static readonly Dictionary<string, bool> valid = new(StringComparer.OrdinalIgnoreCase);
+    /// Is the downloaded file the one in the table? Its size is looked at each session; its SHA-256 is worked out
+    /// once and remembered in a small file next to it (name + ".sha"), so a 60 MB model is not read again every time.
+    static bool Valid(string name, string path)
+    {
+        lock (valid)
+        {
+            if (valid.TryGetValue(name, out var known)) return known;
+            var want = Known[name];
+            var ok = false;
+            try
+            {
+                if (new FileInfo(path).Length == want.Size)
+                {
+                    var mark = path + ".sha";
+                    if (File.Exists(mark) && File.ReadAllText(mark).Trim() == want.Sha) ok = true;
+                    else
+                    {
+                        string sha;
+                        using (var fs = File.OpenRead(path)) sha = Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
+                        ok = sha == want.Sha;
+                        if (ok) File.WriteAllText(mark, want.Sha);
+                    }
+                }
+            }
+            catch { ok = false; }
+            if (!ok) Log.Info($"model {name}: the downloaded copy is not the one this version uses; it will be downloaded again");
+            return valid[name] = ok;
+        }
+    }
+
+    static bool swept;
+    /// Files in the models folder that no longer belong to any model of this version (an older model under another name) are removed.
+    static void Sweep()
+    {
+        if (swept) return;
+        swept = true;
+        try
+        {
+            if (!Directory.Exists(Dir)) return;
+            foreach (var f in Directory.GetFiles(Dir))
+            {
+                var n = Path.GetFileName(f);
+                var of = n.EndsWith(".sha", StringComparison.OrdinalIgnoreCase) ? n[..^4] : n.EndsWith(".part", StringComparison.OrdinalIgnoreCase) ? n[..^5] : n;
+                if (!Known.ContainsKey(of)) { File.Delete(f); Log.Info($"model file no longer used, removed: {n}"); }
+            }
+        }
+        catch { /* next time */ }
     }
 
     /// Which models there are, how large, and whether this installation has each (in the build or downloaded).
-    public static object Status() => Known.Select(k => new
+    public static object Status()
     {
-        name = k.Key, size = k.Value.Size, extra = Extra.Contains(k.Key),
-        have = File.Exists(Path.Combine(ResourceServer.WebRoot, "vendor", "ml", k.Key)) || Find(k.Key) != null
-    }).ToArray();
+        Sweep();
+        return Known.Select(k =>
+        {
+            var have = File.Exists(Path.Combine(ResourceServer.WebRoot, "vendor", "ml", k.Key)) || Find(k.Key) != null;
+            // stale: a copy is there, but it is an older (or damaged) one — the download replaces it
+            return new { name = k.Key, size = k.Value.Size, extra = Extra.Contains(k.Key), have, stale = !have && File.Exists(Path.Combine(Dir, k.Key)) };
+        }).ToArray();
+    }
 
     /// Download one model, check it, and put it in the data folder. progress: 0…1.
     public static async Task<object> Fetch(string name, Action<double> progress)
@@ -96,6 +153,8 @@ static class Models
                 if (new FileInfo(tmp).Length != want.Size || sha != want.Sha)
                     throw new IOException("The downloaded file is not the one this app expects, so it was not kept");
                 File.Move(tmp, Path.Combine(Dir, name), true);
+                File.WriteAllText(Path.Combine(Dir, name) + ".sha", want.Sha);
+                lock (valid) valid[name] = true;
                 Log.Info($"model downloaded: {name}");
                 return new { name, ok = true };
             }

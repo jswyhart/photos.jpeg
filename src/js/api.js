@@ -113,7 +113,9 @@
       onNotice: (cb) => on('notice', cb),
       onCard: (cb) => on('card', cb),      // a camera card was put in: { path, label }
       log: WIN ? (level, text) => call('log', { level, text: String(text).slice(0, 4000) }).catch(() => { }) : null,
-      checkForUpdates: WIN ? () => call('checkForUpdates') : null,   // same as Help → Check for Updates   // a line of text from the app shell (an update is available …)
+      // updates (js/updates.js): what the newest release is, download it, install it ('now' or 'onClose')
+      updateCheck: () => call('updateCheck'), updateDownload: () => call('updateDownload'), updateInstall: (when) => call('updateInstall', { when: when || 'now' }),
+      onUpdateProgress: (cb) => on('updateProgress', cb),
       setExportPresets: WIN ? (items) => call('exportPresets', { items }).catch(() => { }) : null,   // File → Export with Preset
       onOpenPaths: (cb) => { on('openPaths', cb); call('ready').catch(() => { }); },
       // the callback saves; when it resolves to false it has taken the decision to close into its own hands (closeHold / closeNow)

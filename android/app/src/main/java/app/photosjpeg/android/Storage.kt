@@ -142,11 +142,31 @@ class Storage(private val context: Context) {
 
     private val modelsDir = File(root, "models")
     /** The downloaded copy of a model, or null when there is none (or the name is not one of ours). */
-    fun modelFile(name: String): File? = if (MODELS.containsKey(name)) File(modelsDir, name).takeIf { it.isFile } else null
+    fun modelFile(name: String): File? = if (MODELS.containsKey(name)) File(modelsDir, name).takeIf { it.isFile && modelIsCurrent(name, it) } else null
+    private val checkedModels = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    /**
+     * Is the downloaded file the one this version expects? An older model or a damaged file counts as missing, and the
+     * next download replaces it. The size is looked at each session; the SHA-256 is worked out once and remembered in a
+     * small file next to the model (name + ".sha").
+     */
+    private fun modelIsCurrent(name: String, f: File): Boolean = checkedModels.getOrPut(name) {
+        val want = MODELS[name] ?: return@getOrPut false
+        if (f.length() != want.first) return@getOrPut false
+        val mark = File(modelsDir, "$name.sha")
+        if (runCatching { mark.readText().trim() }.getOrNull() == want.second) return@getOrPut true
+        val sha = java.security.MessageDigest.getInstance("SHA-256")
+        runCatching { f.inputStream().use { s -> val buf = ByteArray(1 shl 16); while (true) { val n = s.read(buf); if (n <= 0) break; sha.update(buf, 0, n) } } }.getOrElse { return@getOrPut false }
+        val ok = sha.digest().joinToString("") { "%02x".format(it) } == want.second
+        if (ok) runCatching { mark.writeText(want.second) }
+        ok
+    }
     private fun inApp(name: String) = runCatching { context.assets.open("web/vendor/ml/$name").close(); true }.getOrDefault(false)
     fun modelStatus(): JSONArray {
         val out = JSONArray()
-        for ((name, v) in MODELS) out.put(JSONObject().put("name", name).put("size", v.first).put("have", inApp(name) || modelFile(name) != null))
+        for ((name, v) in MODELS) {
+            val have = inApp(name) || modelFile(name) != null
+            out.put(JSONObject().put("name", name).put("size", v.first).put("have", have).put("stale", !have && File(modelsDir, name).isFile))
+        }
         return out
     }
     fun serveModel(name: String): WebResourceResponse? = modelFile(name)?.let { response("application/octet-stream", it.inputStream()) }
@@ -177,7 +197,10 @@ class Storage(private val context: Context) {
                 } }
                 val hex = sha.digest().joinToString("") { "%02x".format(it) }
                 if (got != want.first || hex != want.second) throw java.io.IOException("The downloaded file is not the one this app expects, so it was not kept")
+                File(modelsDir, name).delete()                       // an older copy makes way
                 if (!tmp.renameTo(File(modelsDir, name))) throw java.io.IOException("The model could not be saved")
+                runCatching { File(modelsDir, "$name.sha").writeText(want.second) }
+                checkedModels[name] = true
                 return JSONObject().put("name", name).put("ok", true)
             } finally { tmp.delete() }
         }

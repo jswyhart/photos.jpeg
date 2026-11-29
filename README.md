@@ -326,6 +326,17 @@ Every push to `main` that touches the apps runs `.github/workflows/ci.yml`: it c
 
 DNG files whose picture is stored as JPEG XL (Galaxy S23 and later) can be developed from that data: Preferences → *Develop JPEG XL DNG files (experimental)*. A 50-megapixel picture is decoded in full, in several threads at once — as many as the PC's memory allows, since each needs about 1.7 GB while it works: about 9 seconds with four threads on a PC with 16 GB or more, 15 with two on 8 GB, 26 with one. The result looks like the preview stored inside the DNG, which is flatter than the JPEG the phone saves next to it (that one gets the phone's own extra processing); so it is off unless you turn it on, and such files otherwise open from their embedded preview.
 
+## Updates
+
+The apps look for a newer version once a day when they start (Preferences → **Updates** turns that off) and whenever you ask (Help → **Check for Updates…**; on Android, Preferences → Updates → Check now). The only thing sent is the request for a small file next to the newest GitHub release. When there is a newer version, an **Update** chip appears at the top; clicking it shows what is new — the version's whole change list — before anything is downloaded. *Skip this version* hides it until the next one.
+
+- **Windows:** the Setup program is downloaded, checked against the SHA-256 published with the release, and then installed either at once (the app closes and reopens) or when you close the app next. The catalog and the photos are not touched. A copy from the Microsoft Store never checks: the Store updates it.
+- **Mac:** the disk image is downloaded to the Downloads folder, checked the same way, and opened; drag photos.jpeg onto Applications as on a first install. (The app is not signed with a Developer ID, so it cannot replace itself.)
+- **Android:** the new APK is downloaded, checked, and handed to Android's installer, which asks before installing. Android only installs an update over an app signed with the same key, so this works for builds signed with the project's own key (the `ANDROID_KEYSTORE` secrets); a test build is told what is new and why it cannot update in place.
+- **AI files:** the files downloaded for AI noise reduction, AI upscaling and (in a lite build) the masks are tied to the app version by their SHA-256. When a new version of the app expects a newer model, the old copy counts as missing and is downloaded again the next time the feature is used; files that no longer belong to any model are removed.
+
+Each release carries `update.json`, `update-lite.json`, `update-mac.json` and `update-android.json` (version, address, SHA-256 and change list), written by the release workflow.
+
 ## Catalog clean-up
 
 Help → **Clean Up Catalog…** (Windows app) shows how much space is held by leftovers — previews and mask shapes that no photo, undo step, snapshot or preset refers to any more — and by the RAW cache, and removes them when you say so. Photos, edits and the catalog are not touched.

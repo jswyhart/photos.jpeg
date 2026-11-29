@@ -1,6 +1,8 @@
 // photos.jpeg — test suite. Started by tests/run.ps1, which launches the app on a scratch
 // catalog and passes its debugging port. Each test runs code inside the editor and checks
 // what comes back. Exit code 0 = everything passed.
+import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
 const port = process.env.PJ_TEST_PORT || 9344, media = process.env.PJ_TEST_MEDIA, outDir = process.env.PJ_TEST_OUT;
 const filter = (process.env.PJ_TEST_FILTER || '').toLowerCase(), phase = process.argv[2] || 'main';
 
@@ -18,6 +20,16 @@ async function page(fn, ...args) {
 }
 const assert = (cond, what) => { if (!cond) throw new Error(what); };
 const near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: expected about ${b}, got ${a}`);
+
+// A made-up release for the update test: the app is started with this address as its update address (tests/run.ps1).
+const fakeSetup = Buffer.alloc(700000, 7), release = { manifest: null };
+const updates = createServer((req, res) => {
+  if (req.url.startsWith('/update.json') && release.manifest) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(release.manifest)); }
+  else if (req.url.startsWith('/setup.bin')) { res.writeHead(200, { 'Content-Length': fakeSetup.length }); res.end(fakeSetup); }
+  else { res.writeHead(404); res.end(); }
+});
+updates.on('error', () => { });
+updates.listen(+port + 2, '127.0.0.1'); updates.unref();
 
 const tests = [];
 const test = (name, fn, when = 'main') => tests.push({ name, fn, when });
@@ -981,6 +993,34 @@ test('layers: blend modes, opacity, masks and adjustments put a picture together
   assert(r.file[0] === r.doc[0] && r.file[1] === r.doc[1], 'the export has the composition\'s size: ' + JSON.stringify(r));
   assert(r.saved[0] === 4 && r.saved[1] === 1 && r.saved[2] === 3 && r.plain[0] === 4 && r.plain[1] === 0, 'the catalog keeps compositions, and still saves once they are deleted: ' + JSON.stringify(r));
   return `${r.doc[0]} × ${r.doc[1]} composition exported`;
+});
+
+test('updates: a newer release is shown with what is new, downloaded and checked; a download that does not match is refused', async () => {
+  const base = `http://127.0.0.1:${+port + 2}`, sha = createHash('sha256').update(fakeSetup).digest('hex');
+  const here = await page(() => PJ.API.appVersion);
+  release.manifest = { version: here, url: base + '/setup.bin', sha256: sha, notes: 'same' };
+  const same = await page(async () => { const r = await PJ.Updates._ask(); return { r, chip: !!document.querySelector('.update-chip') }; });
+  release.manifest = { version: '99.1.0', url: base + '/setup.bin', sha256: sha, notes: 'First line', changes: ['First line', 'Second line'] };
+  const newer = await page(async () => {
+    const seen = []; PJ.API.onUpdateProgress((p) => seen.push(p.frac));
+    const r = await PJ.Updates._ask(), chip = document.querySelector('.update-chip');
+    const d = await PJ.API.updateDownload();
+    await new Promise(r2 => setTimeout(r2, 200));
+    return { r, chip: chip && chip.textContent.trim(), d, progress: seen.length, last: seen[seen.length - 1] };
+  });
+  release.manifest = { version: '99.2.0', url: base + '/setup.bin', sha256: 'a'.repeat(64), notes: 'bad' };
+  const bad = await page(async () => { await PJ.Updates._ask(); try { await PJ.API.updateDownload(); return 'downloaded'; } catch (e) { return String(e && e.message || e); } });
+  release.manifest = { version: '99.3.0', url: 'http://example.com/setup.exe', sha256: sha, notes: 'elsewhere' };
+  const far = await page(async () => { try { const r = await PJ.API.updateCheck(); return 'accepted ' + r.latest; } catch (e) { return String(e && e.message || e); } });
+  release.manifest = { version: here, url: base + '/setup.bin', sha256: sha, notes: 'same' };
+  const after = await page(async () => { await PJ.Updates._ask(); PJ.Catalog.setPref('update.checked', Date.now()); return !!document.querySelector('.update-chip'); });
+  assert(same.r.supported && same.r.latest === '' && !same.chip, 'the same version is not an update: ' + JSON.stringify(same));
+  assert(newer.r.latest === '99.1.0' && newer.r.changes.length === 2 && newer.r.how === 'setup' && /99\.1\.0/.test(newer.chip || ''), 'a newer release: ' + JSON.stringify(newer));
+  assert(newer.d.ready && newer.d.version === '99.1.0' && newer.progress > 0 && newer.last === 1, 'the download: ' + JSON.stringify(newer));
+  assert(/checksum/.test(bad), 'a file that does not match its checksum must be refused: ' + bad);
+  assert(/not valid/.test(far), 'an update may only come over https (or from this computer, for this test): ' + far);
+  assert(!after, 'the chip goes when there is nothing newer');
+  return `${here} → 99.1.0 offered, downloaded in ${newer.progress} steps, checksum checked`;
 });
 
 test('stacks collapse and reopen', async () => {

@@ -5,7 +5,8 @@
 //   { "version": "2.1.0",
 //     "url":     "https://example.com/downloads/photos.jpeg-Setup-2.1.0-x64.exe",
 //     "sha256":  "<hex SHA-256 of that file>",
-//     "notes":   "What's new, in a line or two" }
+//     "notes":   "What's new, in a line or two",
+//     "changes": ["every line of this version's change log", …] }
 //
 // The published builds point at the GitHub releases: the release workflow puts an update.json (and an
 // update-lite.json for the Setup without the models) next to each release's files, and
@@ -13,10 +14,11 @@
 // no models of its own (the lite Setup) asks for update-lite.json instead. A Store install never
 // checks: the Store updates it.
 //
-// When its version is higher than this build's, Help → Check for Updates offers to install it:
-// the Setup program is downloaded to the temp folder, its SHA-256 is checked against the
-// manifest, and it is started to update the app in place and reopen it. Nothing is sent
-// except the request for the manifest. With no <UpdateUrl> the check is switched off.
+// When its version is higher than this build's, the editor shows what is new (src/js/updates.js) and
+// offers to install it: the Setup program is downloaded to the temp folder, its SHA-256 is checked
+// against the manifest, and it is started to update the app in place — at once, reopening the app,
+// or when the app is closed next. Nothing is sent except the request for the manifest. With no
+// <UpdateUrl> the check is switched off.
 using System.Diagnostics;
 using System.Net.Http;
 using System.Reflection;
@@ -25,7 +27,7 @@ using System.Text.Json;
 
 namespace PhotosJpeg;
 
-public sealed record UpdateInfo(Version Version, string Url, string Sha256, string Notes);
+public sealed record UpdateInfo(Version Version, string Url, string Sha256, string Notes, string[] Changes);
 
 public static class Updater
 {
@@ -80,7 +82,9 @@ public static class Updater
         if (normal <= mine) return null;
         string url = Get("url"), sha = Get("sha256").Trim().ToLowerInvariant();
         if (!Allowed(url) || sha.Length != 64) throw new IOException("The update information is not valid.");
-        return new UpdateInfo(normal, url, sha, Get("notes"));
+        var changes = root.TryGetProperty("changes", out var ch) && ch.ValueKind == JsonValueKind.Array
+            ? ch.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").Where(x => x.Length > 0).Take(60).ToArray() : [];
+        return new UpdateInfo(normal, url, sha, Get("notes"), changes);
     }
 
     /// <summary>Downloads the Setup program and checks it against the manifest's SHA-256. Returns its path.</summary>
@@ -98,11 +102,13 @@ public static class Updater
             var buf = new byte[1 << 16];
             long done = 0;
             int n;
+            var said = -1.0;
             while ((n = await src.ReadAsync(buf)) > 0)
             {
                 await dst.WriteAsync(buf.AsMemory(0, n));
                 done += n;
-                if (total > 0) progress(Math.Min(1, (double)done / total));
+                var f = total > 0 ? Math.Min(1, (double)done / total) : 0;
+                if (f - said >= 0.01) { said = f; progress(f); }
             }
         }
         string actual;
@@ -115,9 +121,22 @@ public static class Updater
         return file;
     }
 
-    /// <summary>Starts the downloaded Setup: it waits for this app to close, updates it in place and reopens it.</summary>
-    public static void Install(string setup) =>
-        Process.Start(new ProcessStartInfo(setup, "/S /WAIT /RUN") { UseShellExecute = false })?.Dispose();
+    /// <summary>Starts the downloaded Setup: it waits for this app to close and updates it in place; reopen: and starts it again.</summary>
+    public static void Install(string setup, bool reopen) =>
+        Process.Start(new ProcessStartInfo(setup, reopen ? "/S /WAIT /RUN" : "/S /WAIT") { UseShellExecute = false })?.Dispose();
+
+    /// <summary>What the last check found (null: nothing newer), the Setup that was downloaded for it, and whether it runs when the app closes.</summary>
+    public static UpdateInfo? Latest;
+    public static string? Downloaded;
+    public static bool InstallOnClose;
+
+    /// <summary>Called as the app closes: runs a Setup that was put off until then.</summary>
+    public static void OnAppClosed()
+    {
+        if (!InstallOnClose || Downloaded is not { } file || !File.Exists(file)) return;
+        InstallOnClose = false;
+        try { Install(file, false); Log.Info("update: Setup started as the app closed"); } catch (Exception ex) { Log.Info("update: Setup could not be started — " + ex.Message); }
+    }
 
     // ---------------- once-a-day background check ----------------
 

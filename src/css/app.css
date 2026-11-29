@@ -601,6 +601,10 @@ body.touch select, body.touch input[type="text"], body.touch input[type="search"
 .ly-item button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 2px 3px; } .ly-item button:hover { color: #fff; }
 .ly-item img, .ly-item .ly-sw, .ly-item .ly-ic { width: 40px; height: 28px; object-fit: cover; border-radius: 3px; flex: none; background: #222; display: flex; align-items: center; justify-content: center; color: var(--text-2); }
 .ly-item .mi-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ly-item .ly-mask { color: var(--text-2); font-size: 11px; }
+.update-chip { margin-left: 10px; border-color: var(--accent); color: #cfe0ff; background: var(--accent-soft); -webkit-app-region: no-drag; }
+.update-chip i { margin-right: 4px; }
+.update-notes { max-height: 38vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; background: var(--bg-2); }
+.update-notes ul { margin: 4px 0 0; padding-left: 18px; } .update-notes li { margin-bottom: 4px; }
 .map-none b { display: block; color: var(--text); font-size: 13.5px; margin-bottom: 4px; }
 
 /* ---------- Duplicates ---------- */

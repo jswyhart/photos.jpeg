@@ -1341,6 +1341,8 @@
           s.addEventListener('change', () => { Cat.setPref('ai.device', s.value); PJ.Enhance.reset(); });
           return s;
         })())] : []),
+        ...(PJ.Updates && PJ.Updates.supported() ? [row('Updates', 'Looks for a newer version once a day when the app starts, and shows what is new before anything is downloaded. A copy from the Microsoft Store is updated by the Store.', h('span', null,
+          chk('update.auto', true), h('button', { class: 'btn sm', style: { marginLeft: '10px' }, onclick: () => PJ.Updates.check() }, 'Check now')))] : []),
         row('Look for faces in new photos', 'Photos are looked through for faces as they are imported, on this computer. Turns itself on the first time you use People → Find faces.', chk('faces.auto', false)),
         h('h4', null, 'Import'),
         row('Apply lens profiles on import', 'New photos get the distortion and vignetting correction for their lens from the lens database.', chk('lens.autoProfile', false)),
@@ -1652,6 +1654,7 @@
     zoomFit: () => viewer.setZoom('fit'), zoom100: () => viewer.setZoom(1),
     togglePanels: () => togglePanels(false), toggleAllPanels: () => togglePanels(true),
     shortcuts, about, slideshow,
+    checkForUpdates: () => PJ.Updates && PJ.Updates.check(),
     showInFolder: () => { const p = activePhoto(); if (p) API.showInFolder(p.path); },
     remove: confirmRemove, newSnapshot: () => develop.createSnapshot(), newPreset: () => develop.createPresetDialog(),
     xmpRead: () => xmpRead(targets()), xmpWrite: () => xmpWrite(targets()), preferences,
@@ -1762,6 +1765,7 @@
       if (i >= 0) E.prefetch([visibleList[i + 1], visibleList[i - 1]]);
     });
     if (API.onNotice) API.onNotice((text) => UI.toast(String(text), 'circle-info'));
+    if (PJ.Updates) setTimeout(() => PJ.Updates.auto(), 4000);      // once a day, after the window has settled
     // "Apply lens profiles on import": a new photo gets its profile as soon as its camera data has been read
     Cat.events.on('meta', async (list) => {
       for (const p of list || []) {

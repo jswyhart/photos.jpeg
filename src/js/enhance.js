@@ -40,7 +40,8 @@
     if (!need.length) return true;
     if (!API.modelFetch) return false;
     const mb = need.reduce((a, m) => a + m.size, 0) / 1048576;
-    const ok = await UI.confirm(`Download ${KINDS[kind].name}?`, `${KINDS[kind].name} needs ${need.length === 1 ? 'a file' : need.length + ' files'} that ${need.length === 1 ? 'is' : 'are'} not installed yet (${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB). ${need.length === 1 ? 'It is' : 'They are'} downloaded once from the photos.jpeg repository on GitHub and kept on this computer; your photos are not sent anywhere.`, 'Download');
+    const newer = need.some(m => m.stale);      // files of an earlier version are here: this version brings newer ones
+    const ok = await UI.confirm(newer ? `Update ${KINDS[kind].name}?` : `Download ${KINDS[kind].name}?`, newer ? `This version of photos.jpeg comes with newer files for ${KINDS[kind].name} (${(need.reduce((a, m) => a + m.size, 0) / 1048576).toFixed(0)} MB). They replace the ones downloaded before, from the photos.jpeg repository on GitHub; your photos are not sent anywhere.` : `${KINDS[kind].name} needs ${need.length === 1 ? 'a file' : need.length + ' files'} that ${need.length === 1 ? 'is' : 'are'} not installed yet (${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB). ${need.length === 1 ? 'It is' : 'They are'} downloaded once from the photos.jpeg repository on GitHub and kept on this computer; your photos are not sent anywhere.`, 'Download');
     if (!ok) return false;
     let done = 0;
     const total = need.reduce((a, m) => a + m.size, 0);

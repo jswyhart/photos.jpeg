@@ -3,6 +3,8 @@
 
     <!-- Map view: OpenStreetMap tiles -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Updates: a downloaded new version is handed to Android's installer, which asks before installing -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="true"
@@ -42,5 +44,14 @@
                 <data android:scheme="content" android:mimeType="image/*" />
             </intent-filter>
         </activity>
+
+        <!-- hands the downloaded update (and nothing else: res/xml/file_paths.xml) to Android's installer -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

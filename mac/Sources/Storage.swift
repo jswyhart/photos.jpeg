@@ -100,17 +100,38 @@ final class Storage {
     static let modelBase = "https://raw.githubusercontent.com/jswyhart/photos.jpeg/main/src/vendor/ml/"
     var modelsURL: URL { root.appendingPathComponent("models", isDirectory: true) }
 
-    /// The downloaded copy of a model, or nil when there is none (or the name is not one of ours).
+    private static var checkedModels: [String: Bool] = [:]
+    private static let checkedLock = NSLock()
+    /// The downloaded copy of a model, or nil when there is none, when the name is not one of ours, or when the
+    /// copy is not the file this version expects (an older model, a damaged file): that one counts as missing and
+    /// the next download replaces it. The size is looked at each session; the SHA-256 is worked out once and
+    /// remembered in a small file next to the model (name + ".sha").
     func modelURL(_ name: String) -> URL? {
-        guard Storage.models[name] != nil else { return nil }
+        guard let want = Storage.models[name] else { return nil }
         let u = modelsURL.appendingPathComponent(name)
-        return FileManager.default.fileExists(atPath: u.path) ? u : nil
+        guard FileManager.default.fileExists(atPath: u.path) else { return nil }
+        Storage.checkedLock.lock(); defer { Storage.checkedLock.unlock() }
+        if let known = Storage.checkedModels[name] { return known ? u : nil }
+        var ok = false
+        let size = ((try? FileManager.default.attributesOfItem(atPath: u.path))?[.size] as? NSNumber)?.intValue ?? -1
+        if size == want.size {
+            let mark = modelsURL.appendingPathComponent(name + ".sha")
+            if let said = try? String(contentsOf: mark, encoding: .utf8), said.trimmingCharacters(in: .whitespacesAndNewlines) == want.sha { ok = true }
+            else if let data = try? Data(contentsOf: u, options: .mappedIfSafe) {
+                ok = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == want.sha
+                if ok { try? want.sha.write(to: mark, atomically: true, encoding: .utf8) }
+            }
+        }
+        Storage.checkedModels[name] = ok
+        return ok ? u : nil
     }
     func modelStatus() -> [[String: Any]] {
         let bundled = Bundle.main.resourceURL!.appendingPathComponent("web/vendor/ml", isDirectory: true)
         return Storage.models.map { name, v in
             let have = FileManager.default.fileExists(atPath: bundled.appendingPathComponent(name).path) || modelURL(name) != nil
-            return ["name": name, "size": v.size, "have": have]
+            // stale: a copy is there, but an older (or damaged) one — the download replaces it
+            let stale = !have && FileManager.default.fileExists(atPath: modelsURL.appendingPathComponent(name).path)
+            return ["name": name, "size": v.size, "have": have, "stale": stale, "extra": Storage.extraModels.contains(name)]
         }
     }
     /// Download one model from the app's repository, check its size and SHA-256, and keep it.
@@ -123,6 +144,8 @@ final class Storage {
         guard data.count == want.size, sha == want.sha else { throw PJError.message("The downloaded file is not the one this app expects, so it was not kept") }
         try FileManager.default.createDirectory(at: modelsURL, withIntermediateDirectories: true)
         try data.write(to: modelsURL.appendingPathComponent(name), options: .atomic)
+        try? want.sha.write(to: modelsURL.appendingPathComponent(name + ".sha"), atomically: true, encoding: .utf8)
+        Storage.checkedLock.lock(); Storage.checkedModels[name] = true; Storage.checkedLock.unlock()
         return ["name": name, "ok": true]
     }
 

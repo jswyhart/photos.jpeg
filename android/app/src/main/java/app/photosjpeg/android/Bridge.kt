@@ -51,6 +51,10 @@ class Bridge(private val activity: MainActivity, private val storage: Storage) {
             "backupNow" -> bg { storage.backupNow() }
             "restoreBackup" -> bg { storage.restoreBackup(a.optString("name")) }
             "deleteThumb" -> bg { storage.deleteThumb(a.optString("id")); true }
+            // updates (Updater.kt); the editor shows them (src/js/updates.js)
+            "updateCheck" -> bg { Updater.check(activity) }
+            "updateDownload" -> bg { Updater.download(activity) { f -> sendEvent("updateProgress", JSONObject().put("frac", f).toString()) } }
+            "updateInstall" -> bg { Updater.install(activity) }
             "modelStatus" -> bg { storage.modelStatus() }
             "modelFetch" -> bg {
                 val name = a.optString("name")
