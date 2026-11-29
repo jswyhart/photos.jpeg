@@ -737,6 +737,13 @@
       bslider('effects.grainRough', 'Roughness', 0, 100, { def: 50, signed: false }));
 
     // ---- Calibration ----
+    // Lytro light-field photos: focus and aperture are chosen here, after the fact
+    const lfPanel = UI.panel({ id: 'd-lightfield', title: 'Light Field', icon: 'layer-group' });
+    lfPanel.body.append(
+      bslider('lf.focus', 'Focus', -100, 100),
+      bslider('lf.aperture', 'Aperture', 10, 100),
+      h('div', { class: 'hint' }, 'Focus: 0 is where the camera focused; the further from 0, the nearer or farther. Aperture: less of the lens opening puts more of the scene in focus.'));
+    controls.push({ sync: () => { lfPanel.el.style.display = photo && PJ.Lytro && PJ.Lytro.is(photo.name) ? '' : 'none'; } });
     const calPanel = UI.panel({ id: 'd-calib', title: 'Calibration', icon: 'sliders', collapsed: true });
     // wide colour: a property of the photo (like its file), not an edit — presets, paste and reset leave it alone
     const wideChk = UI.checkbox('Wide colour (Display P3)', false, (v) => {
@@ -947,7 +954,7 @@
       h('button', { class: 'btn grow', title: 'Apply the settings of the previously selected photo', onclick: () => previous() }, 'Previous'),
       h('button', { class: 'btn grow', title: UI.keys('Reset all develop settings (Ctrl+Shift+R)'), onclick: () => resetAll() }, 'Reset'));
 
-    right.append(histWrap, toolstrip, toolPane, vidPanel.el, basic.el, lutPanel.el, curvePanel.el, hslPanel.el, gradePanel.el, detailPanel.el, lensPanel.el, transPanel.el, fxPanel.el, calPanel.el, footer);
+    right.append(histWrap, toolstrip, toolPane, vidPanel.el, lfPanel.el, basic.el, lutPanel.el, curvePanel.el, hslPanel.el, gradePanel.el, detailPanel.el, lensPanel.el, transPanel.el, fxPanel.el, calPanel.el, footer);
 
     /* ================= Tool panes ================= */
     function buildToolPane() {

@@ -182,6 +182,11 @@
       const fr = await PJ.Video.decodeFrame(photo);
       return { dec: { image: fr.image, width: fr.width, height: fr.height, exif: fr.exif, note: fr.note, isVideo: true }, bytes: new Uint8Array(0) };
     }
+    // a Lytro light-field file becomes an ordinary picture, focused where its settings say (js/lytro.js)
+    if (PJ.Lytro && PJ.Lytro.is(photo.name)) {
+      const r = await PJ.Lytro.develop(photo, () => API.readFile(photo.path));
+      return { dec: { pixels: r.pixels, width: r.width, height: r.height, isRaw: true, format: Dec.ext(photo.name).toUpperCase(), exif: r.exif, note: 'Lytro light field', lfSig: r.lfSig }, bytes: new Uint8Array(0) };
+    }
     const bytes = await API.readFile(photo.path);
     // Native shells can demosaic RAW files properly (Core Image on macOS, DNG on Android)
     if (API.rawUrl && Dec.isRaw(photo.name)) {
@@ -302,6 +307,8 @@
 
   async function ensureSource(photo, want = 'best', loadOpts) {
     const key = photo.path;
+    // a light-field photo whose focus or aperture has changed since it was developed is developed again
+    if (sources.has(key) && sources.get(key).lfSig !== undefined && PJ.Lytro && sources.get(key).lfSig !== PJ.Lytro.sig(photo)) { sources.delete(key); pool.forget(key + '|'); dropGpuFull(); }
     if (sources.has(key)) {
       const s = sources.get(key);
       if (want === 'any' || s.quality !== 'preview') { sources.delete(key); sources.set(key, s); return s; }
@@ -332,6 +339,7 @@
       // A quick preview that finishes after the developed image is already in place must not replace it
       if (quick && sources.has(key) && sources.get(key).quality !== 'preview') return sources.get(key);
       const src = { key, proxy, draft, full, fullW: fW, fullH: fH, exifBytes: null, input: dec.input || null, quality: quick ? 'preview' : 'best' };
+      if (dec.lfSig !== undefined) { src.lfSig = dec.lfSig; src.quality = 'best'; }
       if (sources.has(key)) pool.forget(key + '|'); // replacing a preview-quality source
       // Only keep one full-resolution copy in memory at a time — the photo on screen's, so a
       // photo developed ahead of time gives its own up instead of taking it away

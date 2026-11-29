@@ -6,7 +6,8 @@
   'use strict';
 
   const RAW_EXT = new Set(['nef', 'nrw', 'gpr', 'crw', 'cr2', 'cr3', 'arw', 'srf', 'sr2', 'dng', 'orf', 'rw2', 'raf',
-    'pef', 'srw', 'raw', 'rwl', 'erf', '3fr', 'kdc', 'dcr', 'mrw', 'mef', 'mos', 'iiq', 'x3f']);
+    'pef', 'srw', 'raw', 'rwl', 'erf', '3fr', 'kdc', 'dcr', 'mrw', 'mef', 'mos', 'iiq', 'x3f',
+    'lfr', 'lfp']);          // Lytro light-field files: developed by js/lytro.js
   const STD_EXT = new Set(['jpg', 'jpeg', 'jpe', 'jfif', 'png', 'webp', 'avif', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif', 'hif', 'jxl', 'jp2', 'j2k', 'jpf', 'jpx', 'ico', 'cur', 'dib', 'apng', 'psd', 'psb', 'exr', 'hdr', 'pic', 'pfm', 'pbm', 'pgm', 'ppm', 'pnm', 'pam', 'tga', 'icb', 'vda', 'qoi']);
 
   // Video: standard containers decoded by the platform, plus camera RAW video formats

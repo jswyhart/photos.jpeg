@@ -732,6 +732,46 @@ test('export render on the GPU: the same picture as the CPU makes, sharpening an
   return `mean difference ${r.colour.mean} / ${r.sharpen.mean} / ${r.noise.mean} / ${r.all.mean} of 255 (colour / sharpening / noise reduction / everything)`;
 });
 
+test('Lytro light-field files: a made-up file is read, developed in colour, and refocused', async () => {
+  const r = await page(async () => {
+    // a small light-field "sensor": lenses 14.2857 pixels apart in a hexagonal grid, each showing one flat colour
+    // (a scene in focus) — red on the left half, blue on the right — packed as the Illum packs it (10 bit)
+    const w = 600, h = 520, p = 2e-5 / 1.4e-6, ax = p, bx = p / 2, by = p * Math.sqrt(3) / 2, ox = w / 2, oy = h / 2;
+    const cfa = [1, 0, 2, 1], px = new Uint16Array(w * h);                       // GRBG: green, red / blue, green
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const dx = x - ox, dy = y - oy, j = Math.round(dy / by), i = Math.round((dx - j * bx) / ax);
+      let best = 1e9, cx = 0, cy = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const lx = (i + di) * ax + (j + dj) * bx, ly = (j + dj) * by, d = (dx - lx) ** 2 + (dy - ly) ** 2; if (d < best) { best = d; cx = lx; cy = ly; } }
+      const inside = best < 36 ? 1 : 0.25, left = cx + ox < w / 2, col = left ? [0.8, 0.15, 0.15] : [0.15, 0.15, 0.8];
+      px[y * w + x] = 64 + Math.round(959 * inside * col[cfa[(y & 1) * 2 + (x & 1)]]);
+    }
+    const raw = new Uint8Array(w * h * 10 / 8);
+    for (let o = 0, q = 0; o < w * h; o += 4, q += 5) { raw[q] = px[o] >> 2; raw[q + 1] = px[o + 1] >> 2; raw[q + 2] = px[o + 2] >> 2; raw[q + 3] = px[o + 3] >> 2; raw[q + 4] = (px[o] & 3) | ((px[o + 1] & 3) << 2) | ((px[o + 2] & 3) << 4) | ((px[o + 3] & 3) << 6); }
+    const meta = { image: { width: w, height: h, pixelPacking: { bitsPerPixel: 10, endianness: 'little' }, pixelFormat: { black: { gr: 64 }, white: { gr: 1023 } }, mosaic: { tile: 'r,gr:gb,b', upperLeftPixel: 'gr' }, iso: 200, color: { whiteBalanceGain: { r: 1, b: 1 }, ccm: [1, 0, 0, 0, 1, 0, 0, 0, 1] } },
+      camera: { make: 'Lytro, Inc.', model: 'ILLUM' }, devices: { clock: { zuluTime: '2014-06-02T01:58:06.885Z' }, sensor: { pixelPitch: 1.4e-6 }, mla: { lensPitch: 2e-5, rotation: 0, scaleFactor: { x: 1, y: 1 }, sensorOffset: { x: 0, y: 0 } }, lens: { fNumber: 2.0, focalLength: 0.0147 }, shutter: { frameExposureDuration: 0.01 } } };
+    const parts = [new Uint8Array([0x89, 0x4c, 0x46, 0x50, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 1, 0, 0, 0, 0])];
+    const section = (data) => { const head = new Uint8Array(96); head.set([0x89, 0x4c, 0x46, 0x43, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, (data.length >>> 24) & 255, (data.length >>> 16) & 255, (data.length >>> 8) & 255, data.length & 255]); head.set([...'sha1-test'].map(c => c.charCodeAt(0)), 16); parts.push(head, data, new Uint8Array((16 - (data.length % 16)) % 16)); };
+    section(new TextEncoder().encode(JSON.stringify(meta))); section(raw);
+    const file = new Uint8Array(parts.reduce((a, b) => a + b.length, 0)); { let o = 0; for (const q of parts) { file.set(q, o); o += q.length; } }
+    const wk = new Worker(new URL('js/lytroworker.js', location.href).href);
+    const ask = (m, tr) => new Promise((res) => { wk.onmessage = (e) => res(e.data); wk.postMessage(m, tr || []); });
+    const first = await ask({ id: 1, op: 'render', key: 'k', focus: 0, aperture: 1, scale: 4 });           // not held yet: the bytes are asked for
+    const sharp = await ask({ id: 2, op: 'render', key: 'k', focus: 0, aperture: 1, scale: 4, bytes: file });
+    const soft = await ask({ id: 3, op: 'render', key: 'k', focus: 16, aperture: 1, scale: 4 });             // held now: no bytes needed
+    const bad = await ask({ id: 4, op: 'render', key: 'other', focus: 0, aperture: 1, scale: 4, bytes: new Uint8Array(200) });
+    wk.terminate();
+    const at = (im, fx, fy) => { const i = (Math.round(im.height * fy) * im.width + Math.round(im.width * fx)) * 4; return [im.rgba[i], im.rgba[i + 1], im.rgba[i + 2]]; };
+    // how many pixels the red-to-blue change takes along the middle row
+    const edge = (im) => { const y = im.height >> 1; let a = -1, b = -1; for (let x = 0; x < im.width; x++) { const i = (y * im.width + x) * 4, d = im.rgba[i] - im.rgba[i + 2]; if (a < 0 && d < 100) a = x; if (d < -100) { b = x; break; } } return b - a; };
+    return { need: !!first.need, size: sharp.width + 'x' + sharp.height, left: at(sharp, 0.25, 0.5), right: at(sharp, 0.75, 0.5), edgeSharp: edge(sharp), edgeSoft: edge(soft), info: sharp.info, bad: bad.error || '', app: !!(PJ.Lytro && PJ.Lytro.is('IMG_0001.LFR') && !PJ.Lytro.is('a.jpg')), raw: PJ.Decode.isRaw('x.lfr') };
+  });
+  assert(r.need && r.size === '168x146', 'the worker must ask for the file once, and size the picture by its lenses: ' + JSON.stringify(r));
+  assert(r.left[0] > 190 && r.left[2] < 130 && r.right[2] > 190 && r.right[0] < 130, 'colours: ' + JSON.stringify(r));
+  assert(r.edgeSharp >= 0 && r.edgeSoft > r.edgeSharp + 6, 'refocusing must blur what was in focus: ' + JSON.stringify(r));
+  assert(r.info.model === 'ILLUM' && r.info.iso === 200 && r.info.captureTime === '2014-06-02T01:58:06' && /not a Lytro/.test(r.bad) && r.app && r.raw, JSON.stringify(r));
+  return `edge ${r.edgeSharp} px in focus, ${r.edgeSoft} px refocused`;
+});
+
 test('stacks collapse and reopen', async () => {
   const r = await page(async () => {
     const App = PJ.App, Cat = PJ.Catalog, w = (ms) => new Promise(r => setTimeout(r, ms));

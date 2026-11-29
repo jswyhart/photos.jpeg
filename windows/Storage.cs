@@ -10,7 +10,7 @@ public sealed record FileDesc(string path, string name, long size, double mtime,
 
 public static class Storage
 {
-    static readonly string[] Raw = ["nef", "nrw", "gpr", "crw", "cr2", "cr3", "arw", "srf", "sr2", "dng", "orf", "rw2", "raf", "pef", "srw", "raw", "rwl", "erf", "3fr", "kdc", "dcr", "mrw", "mef", "mos", "iiq", "x3f"];
+    static readonly string[] Raw = ["lfr", "lfp", "nef", "nrw", "gpr", "crw", "cr2", "cr3", "arw", "srf", "sr2", "dng", "orf", "rw2", "raf", "pef", "srw", "raw", "rwl", "erf", "3fr", "kdc", "dcr", "mrw", "mef", "mos", "iiq", "x3f"];
     static readonly string[] Std = ["jpg", "jpeg", "jpe", "jfif", "png", "webp", "avif", "gif", "bmp", "tif", "tiff", "heic", "heif", "hif", "jxl", "jp2", "j2k", "jpf", "jpx", "ico", "cur", "dib", "apng", "psd", "psb", "exr", "hdr", "pic", "pfm", "pbm", "pgm", "ppm", "pnm", "pam", "tga", "icb", "vda", "qoi"];
     static readonly string[] Video = ["mp4", "mov", "m4v", "mkv", "webm", "mts", "m2ts", "mxf", "avi", "lrv", "360", "insv", "mpg", "mpeg", "m2v", "vob", "wmv", "flv", "3gp", "3g2", "mod", "tod", "dv", "ogv", "braw", "r3d", "ari", "arx", "crm", "nev"];
 

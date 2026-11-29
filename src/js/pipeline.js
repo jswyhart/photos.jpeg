@@ -47,6 +47,8 @@
       },
       transform: { vertical: 0, horizontal: 0, rotate: 0, aspect: 0, scale: 100, offX: 0, offY: 0 },
       effects: { vigAmount: 0, vigMid: 50, vigRound: 0, vigFeather: 50, vigHighlights: 0, grain: 0, grainSize: 25, grainRough: 50 },
+      // a Lytro light-field photo: where it is focused (0 = where the camera focused) and how much of the lens opening is used (js/lytro.js)
+      lf: { focus: 0, aperture: 100 },
       calib: { shadowTint: 0, redHue: 0, redSat: 0, greenHue: 0, greenSat: 0, blueHue: 0, blueSat: 0 },
       geo: { orient: 0, flipH: false, flipV: false, angle: 0, crop: { x: 0, y: 0, w: 1, h: 1 }, aspect: 'original' },
       input: { profile: 'none', rolloff: 50 },
