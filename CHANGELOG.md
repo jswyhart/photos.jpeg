@@ -3,7 +3,7 @@
 ## Unreleased
 
 **New**
-- Lytro light-field photos (.lfr from the Illum, raw .lfp): they open like RAW files, and Develop → Light Field sets the focus and the aperture after the fact
+- Lytro light-field photos (.lfr from the Illum, raw .lfp): they open like RAW files, and Develop → Light Field sets the focus and the aperture after the fact, makes a picture that is sharp from front to back, or shows the scene's depth map
 
 ## 2.3.0
 

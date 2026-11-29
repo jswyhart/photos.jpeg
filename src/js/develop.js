@@ -739,11 +739,20 @@
     // ---- Calibration ----
     // Lytro light-field photos: focus and aperture are chosen here, after the fact
     const lfPanel = UI.panel({ id: 'd-lightfield', title: 'Light Field', icon: 'layer-group' });
+    const lfMode = h('select', { title: 'Focused at one depth, or sharp from front to back. The depth map shows what the camera makes of the scene (near is light): rough in smooth or noisy areas.' },
+      h('option', { value: '0' }, 'Focused where the slider says'), h('option', { value: '1' }, 'All in focus'), h('option', { value: '2' }, 'Depth map'));
+    lfMode.addEventListener('change', () => {
+      if (!photo) return;
+      photo.settings.lf.mode = +lfMode.value;
+      Cat.commit(photo, 'Light field: ' + lfMode.options[lfMode.selectedIndex].textContent);
+      viewer.update('commit'); E.queueThumb(photo, true);
+    });
     lfPanel.body.append(
+      h('div', { class: 'wide-row' }, lfMode),
       bslider('lf.focus', 'Focus', -100, 100),
       bslider('lf.aperture', 'Aperture', 10, 100),
-      h('div', { class: 'hint' }, 'Focus: 0 is where the camera focused; the further from 0, the nearer or farther. Aperture: less of the lens opening puts more of the scene in focus.'));
-    controls.push({ sync: () => { lfPanel.el.style.display = photo && PJ.Lytro && PJ.Lytro.is(photo.name) ? '' : 'none'; } });
+      h('div', { class: 'hint' }, 'Focus: 0 is where the camera focused; the further from 0, the nearer or farther. Aperture: less of the lens opening puts more of the scene in focus. All in focus works out the depth of the scene first, which takes a few seconds the first time.'));
+    controls.push({ sync: () => { const on = !!(photo && PJ.Lytro && PJ.Lytro.is(photo.name)); lfPanel.el.style.display = on ? '' : 'none'; if (on) lfMode.value = String(PJ.Lytro.lf(photo).mode); } });
     const calPanel = UI.panel({ id: 'd-calib', title: 'Calibration', icon: 'sliders', collapsed: true });
     // wide colour: a property of the photo (like its file), not an edit — presets, paste and reset leave it alone
     const wideChk = UI.checkbox('Wide colour (Display P3)', false, (v) => {

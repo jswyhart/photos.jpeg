@@ -222,12 +222,15 @@ Files from Lytro cameras open like RAW files: `.lfr` from the **Lytro Illum**, a
 
 - **Focus**: 0 is where the camera's lens was focused; moving the slider brings nearer or farther things into focus.
 - **Aperture**: 100 uses the whole lens opening (shallow depth of field); lower values use only the rays through its middle, which puts more of the scene in focus, with more noise.
+- The list above them chooses what is made: the picture **focused where the slider says**, **all in focus** — sharp from front to back, at the full lens opening, so without the noise a small aperture brings — or the **depth map** itself (near is light, far is dark).
+
+Depth is read from the light field: when the focus plane lies at the depth of what a place shows, the rays laid on that place agree, and anywhere else they differ. The file is swept through 21 focus settings and each place takes the one where its rays agree best; smooth areas, which agree at any focus, take their depth from what surrounds them. That takes about five seconds, once per file each time it is opened. The all-in-focus picture then lays every lens's rays down at that lens's own depth in a single pass. The depth map is a rough one: good at edges and on texture, uncertain and blotchy in smooth or noisy areas (high ISO) — which does not harm the all-in-focus picture, since such areas look the same at any focus.
 
 Changing either develops the file again, in well under a second once the file is open (opening takes about two). Everything else in the editor — tone, colour, masks, crop, export — then works on the result as on any photo, and the two values are part of the photo's settings: they are undone, copied, synced and saved with the rest. The picture is 2164 × 1503 from an Illum (four pixels per microlens; the camera has 541 × 434 of them), which is about what the camera resolves.
 
 How it is done (`js/lytroworker.js`): the lens grid comes from the file's own metadata and is then centred on the picture — averaged over all 235,000 lenses, the light under a lens is a disc that must sit in its middle, and that same disc is the lenses' shading, which each ray is divided by. No calibration files from the camera are needed. Each sensor pixel is then laid into the picture where its ray meets the chosen focus plane, colour by colour, with white balance and the camera's colour matrix from the metadata.
 
-Not there yet: a single all-in-focus picture, a depth map and what builds on it (Lytro's "focus spread", depth as a mask), perspective shift and 3D. Virtual copies of one file share its focus. Tested with Lytro's three Illum sample files; the first Lytro's `.lfp` is read by the same code but no such file was at hand to try. The colours are the camera's own matrix without Lytro Desktop's processing, so they will not match that program exactly.
+Not there yet: what builds on the depth map (Lytro's "focus spread", depth as a mask, tilt), perspective shift and 3D. Virtual copies of one file share its focus. Tested with Lytro's three Illum sample files; the first Lytro's `.lfp` is read by the same code but no such file was at hand to try. The colours are the camera's own matrix without Lytro Desktop's processing, so they will not match that program exactly.
 
 ## Content-aware fill
 

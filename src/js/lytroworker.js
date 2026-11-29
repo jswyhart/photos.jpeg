@@ -22,7 +22,15 @@
  *      rays near the lens centres;
  *   4. white balance and the camera's colour matrix from the metadata.
  *
- * in:  { id, op: 'render', key, bytes?: Uint8Array, focus, aperture, scale }
+ * Depth: when the focus plane lies at the depth of what a place shows, all the
+ * rays laid on that place agree; anywhere else they come from different things
+ * and differ. The file is swept through its range of focus, and for each place
+ * the focus at which its rays agree best is its depth — where there is texture
+ * to tell by; smooth areas take theirs from their surroundings. With the depth
+ * known, a picture sharp from front to back is made in one pass: every lens's
+ * rays are laid down at that lens's own depth instead of one focus for all.
+ *
+ * in:  { id, op: 'render', key, bytes?: Uint8Array, focus, aperture, scale, mode: 0 focused | 1 all in focus | 2 the depth map }
  * out: { id, need: true } when the file's bytes are wanted (not held for key),
  *      { id, width, height, rgba: Uint8ClampedArray, info } or { id, error }
  * The last file's decoded sensor data is kept, so moving the focus is quick.
@@ -124,12 +132,15 @@ const toSrgb8 = (() => { const t = new Uint8Array(4097); for (let i = 0; i <= 40
  * The picture focused at `slope` (0: where the camera's lens was focused; each unit moves every ray by its
  * offset from the lens centre), through `aperture` (0…1] of the lens opening, at `scale` output pixels per lens.
  */
-function refocus(S, slope, aperture, scale) {
+function refocus(S, slope, aperture, scale, field) {
   const { f, w, h, px, g, U, V, prof, K, R, n, cfa, black, white } = S, q = scale / g.p;
   const W = Math.round(w * q), H = Math.round(h * q), N = W * H;
   const sum = [new Float32Array(N), new Float32Array(N), new Float32Array(N)], wgt = [new Float32Array(N), new Float32Array(N), new Float32Array(N)];
   const col = f.det.color || {}, wb = col.whiteBalanceGain || { r: 1, b: 1 }, gain = [wb.r / white, 1 / white, wb.b / white];
-  const rMax = S.reach * Math.max(0.12, Math.min(1, aperture)), r2 = rMax * rMax * Q * Q, sQ = slope / Q, binK = K / Q, RK = R * K;
+  const rMax = S.reach * Math.max(0.12, Math.min(1, aperture)), r2 = rMax * rMax * Q * Q, binK = K / Q, RK = R * K;
+  let sQ = slope / Q;
+  // a depth field: each lens's rays are laid down at that lens's own depth (the field covers the sensor at its own size)
+  const fd = field ? field.data : null, fw = field ? field.w : 0, fh = field ? field.h : 0, fq = field ? field.w / w : 0;
   for (let y = 0; y < h; y++) {
     const row = y * w, cy = (y & 1) * 2;
     for (let x = 0; x < w; x++) {
@@ -138,6 +149,7 @@ function refocus(S, slope, aperture, scale) {
       const pf = prof[(Math.round(v * binK) + RK) * n + Math.round(u * binK) + RK];
       if (pf < 0.35) continue;
       const c = cfa[cy + (x & 1)], val = (px[i] - black) * gain[c] / pf;
+      if (fd !== null) { const lx = ((x - u / Q) * fq) | 0, ly = ((y - v / Q) * fq) | 0; sQ = fd[(ly < 0 ? 0 : ly >= fh ? fh - 1 : ly) * fw + (lx < 0 ? 0 : lx >= fw ? fw - 1 : lx)] / Q; }
       const X = (x - u / Q + sQ * u) * q, Y = (y - v / Q + sQ * v) * q, x0 = Math.floor(X), y0 = Math.floor(Y);
       if (x0 < 0 || y0 < 0 || x0 >= W - 1 || y0 >= H - 1) continue;
       const tx = X - x0, ty = Y - y0, o = y0 * W + x0, s = sum[c], wt = wgt[c], w00 = (1 - tx) * (1 - ty), w10 = tx * (1 - ty), w01 = (1 - tx) * ty, w11 = tx * ty;
@@ -147,13 +159,27 @@ function refocus(S, slope, aperture, scale) {
   // Between the rays: sums and weights are smoothed alike and then divided. With the focus at 0 each lens
   // lays all its rays on one spot, a lens apart from the next; the further the focus, the wider each lens
   // spreads them and the less smoothing is needed.
-  const spread = Math.abs(slope) * rMax * q * 2, sigma = Math.max(0.6, scale * 0.5 * Math.max(0, 1 - spread / scale));
-  const r = Math.max(1, Math.round(Math.sqrt(sigma * sigma * 4 + 1) / 2 - 0.5)), tmp = new Float32Array(N), ia = 1 / (2 * r + 1);
-  const box = (a) => {
+  const spread = field ? 0 : Math.abs(slope) * rMax * q * 2, sigma = Math.max(0.6, scale * 0.5 * Math.max(0, 1 - spread / scale));
+  const tmp = new Float32Array(N);
+  const box = (a, r) => {
+    const ia = 1 / (2 * r + 1);
     for (let y = 0; y < H; y++) { const row = y * W; let acc = 0; for (let x = -r; x <= r; x++) acc += a[row + Math.min(W - 1, Math.max(0, x))]; for (let x = 0; x < W; x++) { tmp[row + x] = acc * ia; acc += a[row + Math.min(W - 1, x + r + 1)] - a[row + Math.max(0, x - r)]; } }
     for (let x = 0; x < W; x++) { let acc = 0; for (let y = -r; y <= r; y++) acc += tmp[Math.min(H - 1, Math.max(0, y)) * W + x]; for (let y = 0; y < H; y++) { a[y * W + x] = acc * ia; acc += tmp[Math.min(H - 1, y + r + 1) * W + x] - tmp[Math.max(0, y - r) * W + x]; } }
   };
-  for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) { box(sum[c]); box(wgt[c]); }
+  const r = Math.max(1, Math.round(Math.sqrt(sigma * sigma * 4 + 1) / 2 - 0.5));
+  if (!field) { for (let c = 0; c < 3; c++) for (let k = 0; k < 3; k++) { box(sum[c], r); box(wgt[c], r); } }
+  else {
+    // With a depth field the rays lie dense where the scene is far from the camera's own focus and a lens
+    // apart where it is at it. Each place takes the lightly smoothed picture where enough rays fell, and
+    // the widely smoothed one (as for focus 0) where they did not.
+    for (let c = 0; c < 3; c++) {
+      const fs = Float32Array.from(sum[c]), fwt = Float32Array.from(wgt[c]);
+      for (let k = 0; k < 3; k++) { box(fs, 1); box(fwt, 1); box(sum[c], r); box(wgt[c], r); }
+      let mean = 0; for (let i = 0; i < N; i += 7) mean += wgt[c][i]; mean = mean / Math.ceil(N / 7) || 1;
+      const need = mean * 0.6, a = sum[c], b = wgt[c];
+      for (let i = 0; i < N; i++) { const t = fwt[i] >= need ? 1 : fwt[i] / need, coarse = b[i] > 1e-6 ? a[i] / b[i] : 0, fine = fwt[i] > 1e-6 ? fs[i] / fwt[i] : coarse; a[i] = fine * t + coarse * (1 - t); b[i] = 1; }
+    }
+  }
   // colour: the camera's matrix for this light; brightness: the lenses' own loss, which the camera measured
   const m = col.ccm && col.ccm.length === 9 ? col.ccm : [1, 0, 0, 0, 1, 0, 0, 0, 1], ev = Math.pow(2, Math.max(0, Math.min(1, +f.det.modulationExposureBias || 0)));
   const rgba = new Uint8ClampedArray(N * 4);
@@ -167,6 +193,103 @@ function refocus(S, slope, aperture, scale) {
   }
   return { width: W, height: H, rgba };
 }
+const DEPTH_RANGE = 20, DEPTH_STEPS = 21, DEPTH_SCALE = 2;
+/**
+ * How much the rays laid on each place disagree when the focus plane is at `slope`: the variance of the green
+ * sensor pixels that land there (smoothed), at DEPTH_SCALE output pixels per lens. Small where that focus is right.
+ */
+function disagreement(S, slope) {
+  const { w, h, px, g, U, V, prof, K, R, n, cfa, black, white } = S, q = DEPTH_SCALE / g.p, W = Math.round(w * q), H = Math.round(h * q), N = W * H;
+  const s1 = new Float32Array(N), s2 = new Float32Array(N), wt = new Float32Array(N), r2 = S.reach * S.reach * Q * Q, sQ = slope / Q, binK = K / Q, RK = R * K, k = 1 / white;
+  for (let y = 0; y < h; y++) {
+    const row = y * w, cy = (y & 1) * 2;
+    for (let x = cfa[cy] === 1 ? 0 : 1; x < w; x += 2) {              // the green pixels of this row
+      const i = row + x, u = U[i], v = V[i];
+      if (u * u + v * v > r2) continue;
+      const pf = prof[(Math.round(v * binK) + RK) * n + Math.round(u * binK) + RK];
+      if (pf < 0.35) continue;
+      const val = (px[i] - black) * k / pf, X = ((x - u / Q + sQ * u) * q + 0.5) | 0, Y = ((y - v / Q + sQ * v) * q + 0.5) | 0;
+      if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+      const o = Y * W + X; s1[o] += val; s2[o] += val * val; wt[o]++;
+    }
+  }
+  const tmp = new Float32Array(N);
+  const box = (a, r) => {
+    const ia = 1 / (2 * r + 1);
+    for (let y = 0; y < H; y++) { const row = y * W; let acc = 0; for (let x = -r; x <= r; x++) acc += a[row + Math.min(W - 1, Math.max(0, x))]; for (let x = 0; x < W; x++) { tmp[row + x] = acc * ia; acc += a[row + Math.min(W - 1, x + r + 1)] - a[row + Math.max(0, x - r)]; } }
+    for (let x = 0; x < W; x++) { let acc = 0; for (let y = -r; y <= r; y++) acc += tmp[Math.min(H - 1, Math.max(0, y)) * W + x]; for (let y = 0; y < H; y++) { a[y * W + x] = acc * ia; acc += tmp[Math.min(H - 1, y + r + 1) * W + x] - tmp[Math.max(0, y - r) * W + x]; } }
+  };
+  // Gathered twice from the same sums. Narrowly (about a lens each way): right to the pixel where there is
+  // detail, which is what laying the rays down sharply needs. Widely (about three lenses): single noisy
+  // sensor pixels no longer decide, which is what a depth map to look at and to select by needs.
+  const rel = (a, b, c) => { const out = new Float32Array(N); for (let i = 0; i < N; i++) { const m = c[i] > 1e-4 ? a[i] / c[i] : 0; out[i] = c[i] > 1e-4 ? Math.max(0, b[i] / c[i] - m * m) / (m * m + 0.002) : 1e9; } return out; };      // relative, so dark and bright areas count alike
+  for (let p = 0; p < 2; p++) { box(s1, 2); box(s2, 2); box(wt, 2); }
+  const fine = rel(s1, s2, wt);
+  for (let p = 0; p < 2; p++) { box(s1, 4); box(s2, 4); box(wt, 4); }
+  return { w: W, h: H, data: fine, wide: rel(s1, s2, wt) };
+}
+/**
+ * The depth of every place, as the focus setting at which it is sharp: { w, h, data: Float32Array, sure: Float32Array 0…1 }.
+ * Worked out once per file (a sweep of DEPTH_STEPS focus settings) and kept with it.
+ */
+function depth(S, progress) {
+  if (S.depth) return S.depth;
+  const maps = [];
+  for (let k = 0; k < DEPTH_STEPS; k++) { maps.push(disagreement(S, -DEPTH_RANGE + 2 * DEPTH_RANGE * k / (DEPTH_STEPS - 1))); if (progress) progress((k + 1) / DEPTH_STEPS); }
+  const W = maps[0].w, H = maps[0].h, N = W * H, step = 2 * DEPTH_RANGE / (DEPTH_STEPS - 1);
+  const solve = (maps) => {
+  const d = new Float32Array(N), sure = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    let best = 0, lo = Infinity, hi = 0, sum = 0;
+    for (let k = 0; k < DEPTH_STEPS; k++) { const v = maps[k].data[i]; if (v < lo) { lo = v; best = k; } if (v > hi && v < 1e8) hi = v; sum += v < 1e8 ? v : 0; }
+    // between the steps: the lowest point of the curve through the best step and its neighbours
+    let off = 0, near = lo;
+    if (best > 0 && best < DEPTH_STEPS - 1) { const a = maps[best - 1].data[i], b = lo, c = maps[best + 1].data[i], den = a - 2 * b + c; if (den > 1e-12) off = Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / den)); near = (a + b + c) / 3; }
+    else near = (lo + maps[best > 0 ? best - 1 : 1].data[i]) / 2;
+    d[i] = -DEPTH_RANGE + (best + off) * step;
+    // sure where the rays agree much better around the best focus than on average. That takes texture; and
+    // it takes the neighbouring steps to be low as well — in a smooth, noisy area one step is lowest by chance.
+    const mean = sum / DEPTH_STEPS;
+    sure[i] = mean > 1e-9 ? Math.max(0, Math.min(1, (mean - near) / mean * 2.2 - 0.5)) * Math.min(1, mean * 400) : 0;
+  }
+  // single places that came out far from all around them (noise, a repeating pattern) are set right first: the median of 5 × 5
+  {
+    const src = Float32Array.from(d), win = new Float32Array(25);
+    for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) {
+      let k = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) win[k++] = src[(y + dy) * W + x + dx];
+      // the 13th smallest of 25, found by partial selection
+      for (let i = 0; i <= 12; i++) { let m = i; for (let j = i + 1; j < 25; j++) if (win[j] < win[m]) m = j; const t = win[i]; win[i] = win[m]; win[m] = t; }
+      d[y * W + x] = win[12];
+    }
+  }
+  // smooth areas take their depth from around them: depth and sureness smoothed together, then divided — twice, wide then narrow
+  const tmp = new Float32Array(N);
+  const box = (a, r) => {
+    const ia = 1 / (2 * r + 1);
+    for (let y = 0; y < H; y++) { const row = y * W; let acc = 0; for (let x = -r; x <= r; x++) acc += a[row + Math.min(W - 1, Math.max(0, x))]; for (let x = 0; x < W; x++) { tmp[row + x] = acc * ia; acc += a[row + Math.min(W - 1, x + r + 1)] - a[row + Math.max(0, x - r)]; } }
+    for (let x = 0; x < W; x++) { let acc = 0; for (let y = -r; y <= r; y++) acc += tmp[Math.min(H - 1, Math.max(0, y)) * W + x]; for (let y = 0; y < H; y++) { a[y * W + x] = acc * ia; acc += tmp[Math.min(H - 1, y + r + 1) * W + x] - tmp[Math.max(0, y - r) * W + x]; } }
+  };
+  const spreadOut = (r) => { const num = new Float32Array(N), den = new Float32Array(N); for (let i = 0; i < N; i++) { const c = sure[i] * sure[i] + 1e-4; num[i] = d[i] * c; den[i] = c; } for (let p = 0; p < 3; p++) { box(num, r); box(den, r); } return [num, den]; };
+  { const [num, den] = spreadOut(Math.max(6, Math.round(W / 40))); for (let i = 0; i < N; i++) { const far = num[i] / den[i], t = sure[i]; d[i] = d[i] * t + far * (1 - t); } }
+  { const [num, den] = spreadOut(3); for (let i = 0; i < N; i++) d[i] = num[i] / den[i]; }
+  return { d, sure };
+  };
+  const fine = solve(maps), wide = solve(maps.map(m => ({ data: m.wide })));
+  // data: for laying the rays down (all in focus); map: the depth map to look at
+  S.depth = { w: W, h: H, data: fine.d, sure: wide.sure, map: wide.d };
+  return S.depth;
+}
+/** The depth map as a picture the size of the developed photo: near is light, far is dark. */
+function depthPicture(S, scale) {
+  const D = depth(S), q = scale / S.g.p, W = Math.round(S.w * q), H = Math.round(S.h * q), rgba = new Uint8ClampedArray(W * H * 4);
+  const M = D.map;
+  // the range shown: from the 1st to the 99th percentile, so a few stray places do not flatten the rest
+  const sorted = Float32Array.from(M.filter((_, i) => i % 7 === 0)).sort(), lo = sorted[Math.floor(sorted.length * 0.01)], hi = sorted[Math.floor(sorted.length * 0.99)];
+  const k = 255 / Math.max(1e-6, hi - lo);
+  for (let y = 0; y < H; y++) { const sy = Math.min(D.h - 1, (y * D.h / H) | 0) * D.w; for (let x = 0; x < W; x++) { const v = (M[sy + Math.min(D.w - 1, (x * D.w / W) | 0)] - lo) * k, o = (y * W + x) * 4; rgba[o] = rgba[o + 1] = rgba[o + 2] = v; rgba[o + 3] = 255; } }
+  return { width: W, height: H, rgba, range: [lo, hi] };
+}
+
 /** What the catalog shows about the photo, from the file's metadata. */
 function info(S) {
   const m = S.f.meta, d = m.devices || {}, cam = m.camera || {}, sh = d.shutter || {}, lens = d.lens || {}, im = S.f.det;
@@ -190,9 +313,11 @@ if (typeof self !== 'undefined' && typeof window === 'undefined' && typeof self.
         held = null;
         held = { key: m.key, state: prepare(m.bytes) };
       }
-      const r = refocus(held.state, +m.focus || 0, m.aperture == null ? 1 : +m.aperture, +m.scale || 4);
+      const S = held.state, scale = +m.scale || 4, mode = m.mode | 0;
+      if (mode && !S.depth) depth(S, (p) => self.postMessage({ id: m.id, progress: p }));
+      const r = mode === 2 ? depthPicture(S, scale) : refocus(S, +m.focus || 0, m.aperture == null ? 1 : +m.aperture, scale, mode === 1 ? S.depth : null);
       self.postMessage({ id: m.id, width: r.width, height: r.height, rgba: r.rgba, info: info(held.state) }, [r.rgba.buffer]);
     } catch (e) { self.postMessage({ id: m.id, error: String(e && e.message || e) }); }
   };
 }
-if (typeof module !== 'undefined') module.exports = { parse, unpack, grid, mosaic, prepare, refocus, info };
+if (typeof module !== 'undefined') module.exports = { parse, unpack, grid, mosaic, prepare, refocus, info, depth, depthPicture, disagreement };
