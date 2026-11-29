@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 2.8.0
 
 **New**
 - Layers: groups (folders) with their own opacity, mask and blend mode — Pass through or put together first; drag layers onto a group, Ctrl+G, Ctrl+Shift+G
