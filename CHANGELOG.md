@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 2.4.3
 
 **New**
 - Map: photos can be given a place — drag them from the filmstrip onto the map, or right-click the map; a GPX track log from a phone or GPS logger places a whole shoot by capture time. Each change can be undone, and photos can be taken off the map
