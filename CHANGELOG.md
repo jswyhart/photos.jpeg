@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 2.6.0
 
 **New**
 - Layers works the way layer editors do: a tool palette beside the picture, an options bar and File / Edit / Image / Layer / Select menus above it, and Colour, Properties, History and Layers panels
