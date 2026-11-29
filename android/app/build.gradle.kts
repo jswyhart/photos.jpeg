@@ -11,8 +11,8 @@ android {
         applicationId = "app.photosjpeg.android"
         minSdk = 29
         targetSdk = 35
-        versionCode = 9
-        versionName = "2.4.1"
+        versionCode = 10
+        versionName = "2.4.2"
     }
 
     // Your own release key: point PJ_KEYSTORE at the keystore file and give PJ_KEYSTORE_PASSWORD,

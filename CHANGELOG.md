@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 2.4.2
 
 **Better**
 - Masks: a new mask is tinted red until one of its sliders is moved, so it can be seen where it acts; after picking Linear, Radial or Brush the panel says what to do next
