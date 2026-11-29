@@ -1035,6 +1035,52 @@ test('layers: painting, selections, fills, the magic wand, layer styles, flatten
   return `${r.labels.length} history steps`;
 });
 
+test('layers: the magic wand takes a grainy area whole and follows its edge; quick selection grows from the brush to the edges', async () => {
+  const r = await page(async () => {
+    const LY = PJ.Layers, App = PJ.App, Cat = PJ.Catalog, L = App.layers, out = {};
+    // a blue disc on grey, with grain all over and white specks in it — what a photo's "one colour" area is really like
+    const W = 220, H = 180, cx = 110, cy = 90, rad = 55, d = new Uint8ClampedArray(W * H * 4);
+    let seed = 11; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4, t = Math.max(0, Math.min(1, rad + 0.5 - Math.hypot(x - cx, y - cy))), n = (rnd() - 0.5) * 30;
+      const c = [200 + (60 - 200) * t, 200 + (90 - 200) * t, 200 + (160 - 200) * t];
+      for (let k = 0; k < 3; k++) d[i + k] = c[k] + n;
+      d[i + 3] = 255;
+    }
+    for (let k = 0; k < 40; k++) { const a = rnd() * 6.283, q = rnd() * 40, x = Math.round(cx + Math.cos(a) * q), y = Math.round(cy + Math.sin(a) * q), i = (y * W + x) * 4; d[i] = d[i + 1] = d[i + 2] = 255; }
+    const inside = (m, lim) => { let n = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.hypot(x - cx, y - cy) < lim && m[y * W + x] < 128) n++; return n; };
+    const outside = (m, lim) => { let n = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.hypot(x - cx, y - cy) > lim && m[y * W + x] >= 128) n++; return n; };
+    const area = (m) => { let n = 0; for (let i = 0; i < m.length; i++) n += m[i] / 255; return n; };
+    out.oldHoles = inside(LY.flood(d, W, H, cx, cy, 32, false), rad - 6);            // the plain flood fill the wand used to be
+    const P0 = LY.planes(d, W, H), s = cy * W + cx;
+    let m = LY.region(P0, [s], [P0.r[s], P0.g[s], P0.b[s], P0.a[s]], 32, { contig: true, edge: 0.3 });
+    out.holes = inside(m, rad - 6); LY.fillHoles(m, W, H, 90); out.filled = inside(m, rad - 6);
+    m = LY.refineEdges(m, P0.lum, W, H, 3);
+    out.area = area(m) / (Math.PI * rad * rad); out.spill = outside(m, rad + 4); out.missing = inside(m, rad - 4);
+    let softRim = 0; for (let i = 0; i < m.length; i++) if (m[i] > 20 && m[i] < 235) softRim++; out.softRim = softRim;
+    // the tools themselves, on a picture with a blue rectangle
+    const had = Cat.state.comps.length;
+    App.setModule('layers');
+    L.open(L.addDoc('Select test', 400, 300, '#ffffff'));
+    L.addPaint(); L.selectRect(100, 80, 200, 140); L.fillWith('#2050c0'); L.deselect();
+    L.opt.tol = 32; L.opt.contig = true; L.opt.refine = true; L.opt.holes = true;
+    L.wandAt(200, 150); out.wand = L.selectionBox(); L.deselect();
+    L.quick.size = 40; L.quickStroke([[150, 150], [250, 150]], false); out.quick = L.selectionBox();
+    L.quickStroke([[30, 30]], true); out.afterTakingAwayOutside = L.selectionBox();
+    L.quickStroke([[150, 150], [250, 150]], true); out.afterTakingAway = L.selection() === null;
+    L.onKey({ key: 'w' }); out.keyW = L.tool; L.onKey({ key: 'W', shiftKey: true }); out.keyShiftW = L.tool; L.setTool('move');
+    Cat.state.comps.length = had; L.open(Cat.state.comps[0] || null); await Cat.save(); App.runCommand('library');
+    return out;
+  });
+  const near4 = (b, want, t) => b && b.every((v, i) => Math.abs(v - want[i]) <= t);
+  assert(r.oldHoles > 20 && r.holes < r.oldHoles / 4 && r.filled === 0, 'grain and specks must not leave holes: ' + JSON.stringify(r));
+  assert(Math.abs(r.area - 1) < 0.05 && r.spill === 0 && r.missing === 0 && r.softRim > 40, 'the outline must sit on the edge, and be soft, not stepped: ' + JSON.stringify(r));
+  assert(near4(r.wand, [100, 80, 200, 140], 4), 'the wand on a flat area: ' + JSON.stringify(r));
+  assert(near4(r.quick, [100, 80, 200, 140], 5) && near4(r.afterTakingAwayOutside, [100, 80, 200, 140], 5) && r.afterTakingAway, 'quick selection: ' + JSON.stringify(r));
+  assert(r.keyW === 'quick' && r.keyShiftW === 'wand', 'the keys: ' + JSON.stringify(r));
+  return `holes ${r.oldHoles} → ${r.holes} → ${r.filled}, area ${(r.area * 100).toFixed(1)}% of the true one`;
+});
+
 test('updates: a newer release is shown with what is new, downloaded and checked; a download that does not match is refused', async () => {
   const base = `http://127.0.0.1:${+port + 2}`, sha = createHash('sha256').update(fakeSetup).digest('hex');
   const here = await page(() => PJ.API.appVersion);

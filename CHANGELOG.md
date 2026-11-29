@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+**New**
+- Layers: a Quick Selection tool (W): brush over a thing and the selection grows from the brush to its edges; Alt takes away. The magic wand is now on Shift+W
+
+**Better**
+- Layers: the magic wand takes a grainy or speckled area whole instead of leaving holes, its outline follows the picture's edges and is soft rather than stepped, and a line between two areas of nearly the same colour holds it back. "Refine edges" and "Fill holes" can be turned off in the options bar
+
 ## 2.6.0
 
 **New**

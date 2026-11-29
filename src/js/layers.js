@@ -180,9 +180,134 @@
     return out;
   }
 
+  /* ---------------- regions of like colour (magic wand, quick selection) ---------------- */
+  /** Mean over a (2r+1)² window, edges repeated: Float32Array in, Float32Array out. */
+  function boxBlur(src, W, H, r) {
+    const tmp = new Float32Array(W * H), out = new Float32Array(W * H), n = 2 * r + 1;
+    for (let y = 0; y < H; y++) {
+      const row = y * W;
+      let sum = 0;
+      for (let k = -r; k <= r; k++) sum += src[row + Math.min(W - 1, Math.max(0, k))];
+      for (let x = 0; x < W; x++) { tmp[row + x] = sum / n; sum += src[row + Math.min(W - 1, x + r + 1)] - src[row + Math.max(0, x - r)]; }
+    }
+    for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (let k = -r; k <= r; k++) sum += tmp[Math.min(H - 1, Math.max(0, k)) * W + x];
+      for (let y = 0; y < H; y++) { out[y * W + x] = sum / n; sum += tmp[Math.min(H - 1, y + r + 1) * W + x] - tmp[Math.max(0, y - r) * W + x]; }
+    }
+    return out;
+  }
+  /**
+   * A picture made ready for finding regions: its colours smoothed a little (3×3), so that grain neither stops a
+   * region from growing nor leaves holes in it, and its brightness (0…1) for following edges afterwards.
+   */
+  function planes(d, W, H) {
+    const N = W * H, r = new Float32Array(N), g = new Float32Array(N), b = new Float32Array(N), a = new Float32Array(N), lum = new Float32Array(N);
+    for (let p = 0, i = 0; p < N; p++, i += 4) { r[p] = d[i]; g[p] = d[i + 1]; b[p] = d[i + 2]; a[p] = d[i + 3]; lum[p] = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255; }
+    const P0 = { W, H, r: boxBlur(r, W, H, 1), g: boxBlur(g, W, H, 1), b: boxBlur(b, W, H, 1), a: boxBlur(a, W, H, 1), lum };
+    // how strong an edge runs through each pixel (0…255): the change of the smoothed colours from one side to the other
+    const edge = P0.edge = new Float32Array(N);
+    for (let y = 1; y < H - 1; y++) for (let x = 1, p = y * W + 1; x < W - 1; x++, p++) {
+      let m = 0;
+      for (const c of [P0.r, P0.g, P0.b, P0.a]) { const gx = c[p + 1] - c[p - 1], gy = c[p + W] - c[p - W], v = Math.abs(gx) + Math.abs(gy); if (v > m) m = v; }
+      edge[p] = m;
+    }
+    return P0;
+  }
+  /**
+   * The region of colour like ref ([r, g, b, a]) that is reached from the seeds (pixel numbers): 0…255 per pixel.
+   * Well inside the tolerance a pixel is fully in; towards it, and a little beyond on the region's rim, it is partly
+   * in — that is what an edge that was soft in the picture looks like, and it keeps the outline from being jagged.
+   * o.contig false: every like pixel of the box counts, connected or not. o.box: [x0, y0, x1, y1] to stay inside.
+   * o.edge: how much an edge in the picture counts against crossing it (0 = colour alone decides): a line between
+   * two areas of nearly the same colour then still stops the region. o.fall: { cx, cy, r0, r1 } — the tolerance is
+   * whole within r0 of the centre and falls to a third at r1, beyond which nothing is taken: a region that is being
+   * brushed together grows a good way from the brush, but not across the whole picture.
+   */
+  function region(P, seeds, ref, tol, o) {
+    const W = P.W, H = P.H, out = new Uint8Array(W * H), box = o && o.box || [0, 0, W - 1, H - 1], x0 = box[0], y0 = box[1], x1 = box[2], y1 = box[3];
+    tol = Math.max(1, tol);
+    const ew = o && o.edge || 0, fall = o && o.fall || null;
+    // a pixel's distance from the wanted colour, as a share of what is allowed there (≤ 1: in)
+    const dist = (p) => {
+      let dd = Math.max(Math.abs(P.r[p] - ref[0]), Math.abs(P.g[p] - ref[1]), Math.abs(P.b[p] - ref[2]), Math.abs(P.a[p] - ref[3])) + ew * P.edge[p], t = tol;
+      if (fall) {
+        const x = p % W, y = (p - x) / W, far = Math.hypot(x - fall.cx, y - fall.cy);
+        if (far > fall.r1) return 1e9;
+        if (far > fall.r0) t = tol * (1 - 0.67 * (far - fall.r0) / (fall.r1 - fall.r0));
+      }
+      return dd / t * tol;
+    };
+    const soft = (dd) => dd <= 0.7 * tol ? 255 : Math.round(255 - 127 * (dd - 0.7 * tol) / (0.3 * tol));
+    const rim = (dd) => Math.round(127 * (1.4 * tol - dd) / (0.4 * tol));
+    if (o && o.contig === false) {
+      for (let y = y0; y <= y1; y++) for (let x = x0, p = y * W + x0; x <= x1; x++, p++) { const dd = dist(p); if (dd <= tol) out[p] = soft(dd); else if (dd < 1.4 * tol) out[p] = rim(dd); }
+      return out;
+    }
+    const seen = new Uint8Array(W * H), stack = [];
+    for (const p of seeds) if (!seen[p]) { seen[p] = 1; out[p] = 255; stack.push(p); }
+    const visit = (q) => {
+      if (seen[q]) return;
+      seen[q] = 1;
+      const dd = dist(q);
+      if (dd <= tol) { out[q] = soft(dd); stack.push(q); } else if (dd < 1.4 * tol) out[q] = rim(dd);
+    };
+    while (stack.length) {
+      const p = stack.pop(), x = p % W, y = (p - x) / W;
+      if (x > x0) visit(p - 1); if (x < x1) visit(p + 1); if (y > y0) visit(p - W); if (y < y1) visit(p + W);
+    }
+    return out;
+  }
+  /** Close the small holes of a region (specks of other colour inside it): those of at most maxArea pixels. */
+  function fillHoles(m, W, H, maxArea) {
+    if (maxArea <= 0) return m;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0, p = y * W; x < W; x++, p++) if (m[p] >= 128) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return m;
+    x0 = Math.max(0, x0 - 1); y0 = Math.max(0, y0 - 1); x1 = Math.min(W - 1, x1 + 1); y1 = Math.min(H - 1, y1 + 1);
+    const mark = new Uint8Array(W * H);            // 1: outside the region, reached from the box's border
+    const spread = (start, tag, list) => {
+      const stack = [start]; mark[start] = tag; let n = 0;
+      while (stack.length) {
+        const p = stack.pop(), x = p % W, y = (p - x) / W; n++; if (list) list.push(p);
+        for (const q of [x > x0 ? p - 1 : -1, x < x1 ? p + 1 : -1, y > y0 ? p - W : -1, y < y1 ? p + W : -1]) if (q >= 0 && !mark[q] && m[q] < 128) { mark[q] = tag; stack.push(q); }
+      }
+      return n;
+    };
+    for (let x = x0; x <= x1; x++) { for (const p of [y0 * W + x, y1 * W + x]) if (!mark[p] && m[p] < 128) spread(p, 1); }
+    for (let y = y0; y <= y1; y++) { for (const p of [y * W + x0, y * W + x1]) if (!mark[p] && m[p] < 128) spread(p, 1); }
+    for (let y = y0; y <= y1; y++) for (let x = x0, p = y * W + x0; x <= x1; x++, p++) {
+      if (mark[p] || m[p] >= 128) continue;
+      const list = [];
+      if (spread(p, 2, list) <= maxArea) for (const q of list) m[q] = 255;
+    }
+    return m;
+  }
+  /**
+   * Let a region's outline follow the picture's own edges (a guided filter on the brightness): where the outline ran
+   * a pixel or two beside a real edge, or stepped along a slanted one, it is drawn to it. Only the outline moves;
+   * what was clearly in or clearly out stays so.
+   */
+  function refineEdges(m, lum, W, H, r) {
+    const N = W * H, p = new Float32Array(N), Ip = new Float32Array(N), II = new Float32Array(N);
+    for (let i = 0; i < N; i++) { p[i] = m[i] / 255; Ip[i] = lum[i] * p[i]; II[i] = lum[i] * lum[i]; }
+    const mI = boxBlur(lum, W, H, r), mP = boxBlur(p, W, H, r), mIp = boxBlur(Ip, W, H, r), mII = boxBlur(II, W, H, r);
+    const a = new Float32Array(N), b = new Float32Array(N), eps = 0.0015;
+    for (let i = 0; i < N; i++) { a[i] = (mIp[i] - mI[i] * mP[i]) / (mII[i] - mI[i] * mI[i] + eps); b[i] = mP[i] - a[i] * mI[i]; }
+    const mA = boxBlur(a, W, H, r), mB = boxBlur(b, W, H, r), out = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      if (mP[i] > 0.985) { out[i] = 255; continue; }
+      if (mP[i] < 0.015) { out[i] = 0; continue; }
+      let v = mA[i] * lum[i] + mB[i];
+      v = (v - 0.25) / 0.5; v = v < 0 ? 0 : v > 1 ? 1 : v;         // firm again: the filter's answer is a soft one
+      out[i] = Math.round(v * v * (3 - 2 * v) * 255);
+    }
+    return out;
+  }
+
   const TOOLS = [
     ['move', 'arrow-pointer', 'Move, resize and turn layers (V)'], ['marquee', 'expand', 'Rectangle selection (M)'], ['ellipse', 'circle', 'Ellipse selection (Shift+M)'],
-    ['lasso', 'draw-polygon', 'Lasso: draw a selection freehand (L)'], ['wand', 'wand-magic-sparkles', 'Magic wand: select an area of like colour (W)'], ['eyedropper', 'eye-dropper', 'Eyedropper: take the colour under the pointer (I)'],
+    ['lasso', 'draw-polygon', 'Lasso: draw a selection freehand (L)'], ['quick', 'highlighter', 'Quick selection: brush over what to select; it grows to the edges (W)'], ['wand', 'wand-magic-sparkles', 'Magic wand: select an area of like colour (Shift+W)'], ['eyedropper', 'eye-dropper', 'Eyedropper: take the colour under the pointer (I)'],
     ['brush', 'paintbrush', 'Brush (B)'], ['eraser', 'eraser', 'Eraser (E)'], ['bucket', 'fill-drip', 'Paint bucket: fill an area of like colour (G)'], ['gradient', 'circle-half-stroke', 'Gradient: drag from the foreground to the background colour (Shift+G)'],
     ['text', 'font', 'Text: click where the text goes (T)'], ['hand', 'hand', 'Hand: move the view (H, or hold Space)'], ['zoom', 'magnifying-glass', 'Zoom: click to zoom in, Alt-click to zoom out (Z)']];
   const PAINTS = ['brush', 'eraser', 'bucket', 'gradient'];
@@ -191,7 +316,7 @@
     /* ---------------- state ---------------- */
     let doc = null, selId = null, shown = false, tool = 'move', target = 'pix';        // target: what the brush paints on a paint layer — its pixels or its mask
     const view = { zoom: 1, ox: 0, oy: 0, fit: true };
-    const brush = { size: 60, hard: 60, opacity: 100 }, opt = { feather: 0, tol: 32, contig: true, gradAlpha: false };
+    const brush = { size: 60, hard: 60, opacity: 100 }, opt = { feather: 0, tol: 32, contig: true, gradAlpha: false, refine: true, holes: true }, quick = { size: 90 };
     let fg = Cat.pref('layers.fg', '#000000'), bg = Cat.pref('layers.bg', '#ffffff');
     const sources = new Map();      // photo id → { canvas, sig, loading }
     const bits = new Map();         // mask and pixel bitmaps by id (this session's; read from the store when first needed)
@@ -569,16 +694,87 @@
     /** Lay a bitmap of the preview's size into the selection. */
     const selectBitmap = (s, mode) => select((cx) => { cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0); cx.drawImage(s, 0, 0); cx.restore(); }, mode);
     /** Magic wand: the area of like colour around a point of the picture as it looks now. */
+    /** The picture as it looks now, ready for finding regions in it. */
+    function picture() {
+      draw();           // (not the last frame shown: a change made a moment ago must be in it)
+      const W = comp.width, H = comp.height;
+      return planes(comp.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data, W, H);
+    }
+    function alphaCanvas(m, W, H) {
+      const img = new ImageData(W, H), o = img.data;
+      for (let p = 0, i = 0; p < m.length; p++, i += 4) if (m[p]) { o[i] = o[i + 1] = o[i + 2] = 255; o[i + 3] = m[p]; }
+      const s = blank(W, H); s.getContext('2d').putImageData(img, 0, 0);
+      return s;
+    }
+    /** What "Fill holes" closes: specks up to a two-thousandth of the picture. */
+    const holeArea = (W, H) => opt.holes ? Math.max(16, Math.round(W * H / 2000)) : 0;
     function wandAt(x, y, mode) {
       if (!doc) return;
-      if (!comp) draw();
-      const W = comp.width, H = comp.height, px = Math.floor(x * W / doc.w), py = Math.floor(y * H / doc.h);
+      const P0 = picture(), W = P0.W, H = P0.H, px = Math.floor(x * W / doc.w), py = Math.floor(y * H / doc.h);
       if (px < 0 || py < 0 || px >= W || py >= H) return;
-      const d = comp.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data, hit = flood(d, W, H, px, py, opt.tol, !opt.contig);
-      const img = new ImageData(W, H);
-      for (let p = 0; p < hit.length; p++) if (hit[p]) { img.data[p * 4] = img.data[p * 4 + 1] = img.data[p * 4 + 2] = img.data[p * 4 + 3] = 255; }
-      const s = blank(W, H); s.getContext('2d').putImageData(img, 0, 0);
-      selectBitmap(s, mode || 'new');
+      const s = py * W + px;
+      // (an edge counts a little against being crossed, so that a line between two areas of nearly one colour holds the wand back)
+      let m = region(P0, [s], [P0.r[s], P0.g[s], P0.b[s], P0.a[s]], opt.tol, { contig: opt.contig, edge: opt.contig ? 0.3 : 0 });
+      if (opt.contig) fillHoles(m, W, H, holeArea(W, H));
+      if (opt.refine) m = refineEdges(m, P0.lum, W, H, 3);
+      selectBitmap(alphaCanvas(m, W, H), mode || 'new');
+    }
+
+    /* ---- quick selection: brush over a thing and the selection grows to its edges ---- */
+    /** Start a stroke: sub takes away from the selection instead of adding to it. */
+    function quickBegin(sub) {
+      const P0 = picture(), c = selc;
+      let base = null;
+      if (c) { base = blank(c.width, c.height); base.getContext('2d').drawImage(c, 0, 0); }
+      return { P: P0, m: new Uint8Array(P0.W * P0.H), base, sub: !!sub, last: null };
+    }
+    /** One touch of the brush at a point of the document: what lies under it is in, and so is all of like colour around it. */
+    function quickDab(q, x, y) {
+      const P0 = q.P, W = P0.W, H = P0.H, k = W / doc.w, cx = x * k, cy = y * k, rr = Math.max(2, quick.size / 2 * k);
+      const bx0 = Math.max(0, Math.floor(cx - rr)), by0 = Math.max(0, Math.floor(cy - rr)), bx1 = Math.min(W - 1, Math.ceil(cx + rr)), by1 = Math.min(H - 1, Math.ceil(cy + rr));
+      const seeds = [];
+      let sr = 0, sg = 0, sb = 0, sa = 0, s2 = 0;
+      for (let yy = by0; yy <= by1; yy++) for (let xx = bx0; xx <= bx1; xx++) {
+        if ((xx - cx) * (xx - cx) + (yy - cy) * (yy - cy) > rr * rr) continue;
+        const p = yy * W + xx; seeds.push(p); sr += P0.r[p]; sg += P0.g[p]; sb += P0.b[p]; sa += P0.a[p];
+      }
+      if (!seeds.length) return;
+      const n = seeds.length, ref = [sr / n, sg / n, sb / n, sa / n];
+      for (const p of seeds) s2 += Math.max(Math.abs(P0.r[p] - ref[0]), Math.abs(P0.g[p] - ref[1]), Math.abs(P0.b[p] - ref[2]));
+      // how much the colour varies under the brush says how much it may vary in what is taken along
+      const tol = Math.max(10, Math.min(70, opt.tol * 0.6 + 1.6 * s2 / n));
+      const reach = rr * 5, box = [Math.max(0, Math.floor(cx - reach)), Math.max(0, Math.floor(cy - reach)), Math.min(W - 1, Math.ceil(cx + reach)), Math.min(H - 1, Math.ceil(cy + reach))];
+      const got = region(P0, seeds, ref, tol, { contig: true, box, edge: 0.7, fall: { cx, cy, r0: rr, r1: reach } });
+      const m = q.m;
+      for (let yy = box[1]; yy <= box[3]; yy++) for (let xx = box[0], p = yy * W + box[0]; xx <= box[2]; xx++, p++) if (got[p] > m[p]) m[p] = got[p];
+    }
+    /** Show the stroke so far (final: with its holes closed and its outline drawn to the picture's edges). */
+    function quickShow(q, final) {
+      const W = q.P.W, H = q.P.H;
+      let m = q.m;
+      if (final) { m = fillHoles(m.slice(), W, H, holeArea(W, H)); if (opt.refine) m = refineEdges(m, q.P.lum, W, H, 3); }
+      const c = selCanvas(), x = c.getContext('2d');
+      x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, c.width, c.height);
+      if (q.base) x.drawImage(q.base, 0, 0);
+      x.globalCompositeOperation = q.sub ? 'destination-out' : 'source-over';
+      x.drawImage(alphaCanvas(m, W, H), 0, 0);
+      x.globalCompositeOperation = 'source-over';
+      selectionChanged();
+    }
+    function quickMove(q, x, y) {
+      const step = Math.max(2, quick.size * 0.3);
+      if (!q.last) { quickDab(q, x, y); q.last = [x, y]; return true; }
+      const dx = x - q.last[0], dy = y - q.last[1], n = Math.floor(Math.hypot(dx, dy) / step);
+      for (let i = 1; i <= n; i++) quickDab(q, q.last[0] + dx * i / n, q.last[1] + dy * i / n);
+      if (n) q.last = [x, y];
+      return n > 0;
+    }
+    /** A whole stroke through points of the document (what the tool does as the pointer moves). */
+    function quickStroke(pts, sub) {
+      if (!doc || !pts.length) return;
+      const q = quickBegin(sub);
+      for (const p of pts) quickMove(q, p[0], p[1]);
+      quickShow(q, true);
     }
     /** Select → Subject: what the mask model takes for the subject of the picture as it looks now. */
     async function selectSubject() {
@@ -903,8 +1099,9 @@
         for (const p of hd.c) { ctx.fillRect(p[0] - 4.5, p[1] - 4.5, 9, 9); ctx.strokeRect(p[0] - 4.5, p[1] - 4.5, 9, 9); }
         ctx.beginPath(); ctx.arc(hd.knob[0], hd.knob[1], 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
-      if ((tool === 'brush' || tool === 'eraser') && hover) {
-        const r = brush.size * view.zoom / 2;
+      if ((tool === 'brush' || tool === 'eraser' || tool === 'quick') && hover) {
+        const r = (tool === 'quick' ? quick.size : brush.size) * view.zoom / 2;
+        if (tool === 'quick') { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2.5; ctx.font = '600 13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const s = hover[2] ? '−' : '+'; ctx.strokeText(s, hover[0], hover[1]); ctx.fillText(s, hover[0], hover[1]); }
         ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(hover[0], hover[1], r, 0, Math.PI * 2); ctx.stroke();
         ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.beginPath(); ctx.arc(hover[0], hover[1], r + 1, 0, Math.PI * 2); ctx.stroke();
       }
@@ -942,6 +1139,7 @@
       if (tool === 'eyedropper') { drag = { kind: 'pickColor' }; return pickColor(x, y, e.altKey); }
       if (tool === 'text') { const hit = pick(x, y); if (hit && hit.type === 'text') { selId = hit.id; renderAll(); } else { addText([x, y]); setTimeout(() => { const ta = right.querySelector('textarea'); if (ta) { ta.focus(); ta.select(); } }, 50); } return; }
       if (tool === 'wand') return wandAt(x, y, modeOf(e));
+      if (tool === 'quick') { const q = quickBegin(e.altKey); drag = { kind: 'quick', q }; quickMove(q, x, y); quickShow(q, false); return; }
       if (tool === 'bucket') return bucketAt(x, y);
       if (tool === 'marquee' || tool === 'ellipse') { drag = { kind: tool, a: [x, y], mode: modeOf(e) }; rubber = { kind: tool, a: [sx, sy], b: [sx, sy] }; return; }
       if (tool === 'lasso') { drag = { kind: 'lasso', pts: [[x, y]], mode: modeOf(e) }; rubber = { kind: 'lasso', pts: [[sx, sy]] }; return; }
@@ -966,8 +1164,9 @@
     });
     el.addEventListener('pointermove', (e) => {
       const [sx, sy] = local(e), [x, y] = toDoc(sx, sy);
-      if (tool === 'brush' || tool === 'eraser') { hover = [sx, sy]; if (!drag) drawOverlay(); }
+      if (tool === 'brush' || tool === 'eraser' || tool === 'quick') { hover = [sx, sy, e.altKey]; if (!drag) drawOverlay(); }
       if (!drag) return;
+      if (drag.kind === 'quick') { if (quickMove(drag.q, x, y)) quickShow(drag.q, false); return; }
       const l = drag.l;
       if (drag.kind === 'pan') { view.ox = drag.ox + sx - drag.sx; view.oy = drag.oy + sy - drag.sy; view.fit = false; }
       else if (drag.kind === 'pickColor') pickColor(x, y, e.altKey);
@@ -987,7 +1186,8 @@
     const end = () => {
       if (!drag) return;
       const d = drag; drag = null; rubber = null;
-      if (d.kind === 'paint') { commit(d.eraser ? 'Eraser' : 'Brush'); renderLayers(); }
+      if (d.kind === 'quick') quickShow(d.q, true);
+      else if (d.kind === 'paint') { commit(d.eraser ? 'Eraser' : 'Brush'); renderLayers(); }
       else if (d.kind === 'marquee' || d.kind === 'ellipse') {
         const b = d.b || d.a, x0 = Math.min(d.a[0], b[0]), y0 = Math.min(d.a[1], b[1]), w = Math.abs(b[0] - d.a[0]), hgt = Math.abs(b[1] - d.a[1]);
         if (w < 2 || hgt < 2) { if (d.mode === 'new') dropSelection(); }
@@ -1080,7 +1280,7 @@
           { label: 'Subject', disabled: !has || !(PJ.AIMask && PJ.AIMask.probability), action: selectSubject }]
       };
     }
-    const TOOLKEYS = { v: 'move', m: 'marquee', l: 'lasso', w: 'wand', i: 'eyedropper', b: 'brush', e: 'eraser', g: 'bucket', t: 'text', h: 'hand', z: 'zoom' };
+    const TOOLKEYS = { v: 'move', m: 'marquee', l: 'lasso', w: 'quick', i: 'eyedropper', b: 'brush', e: 'eraser', g: 'bucket', t: 'text', h: 'hand', z: 'zoom' };
     function onKey(e) {
       const k = e.key, kl = k.toLowerCase(), mod = e.ctrlKey || e.metaKey, l = sel();
       if (k === ' ') { spaceDown = true; return true; }
@@ -1108,10 +1308,11 @@
       if (e.altKey && k === 'Backspace' && l) { fillWith(fg); return true; }
       if (e.shiftKey && kl === 'm') { setTool('ellipse'); return true; }
       if (e.shiftKey && kl === 'g') { setTool('gradient'); return true; }
+      if (e.shiftKey && kl === 'w') { setTool('wand'); return true; }
       if (TOOLKEYS[kl] && !e.altKey) { setTool(TOOLKEYS[kl]); return true; }
       if (kl === 'x') { setColors(bg, fg); return true; }
       if (kl === 'd') { setColors('#000000', '#ffffff'); return true; }
-      if (k === '[' || k === ']') { brush.size = Math.max(1, Math.min(4000, Math.round(brush.size * (k === ']' ? 1.25 : 0.8)))); renderOptions(); drawOverlay(); return true; }
+      if (k === '[' || k === ']') { const o = tool === 'quick' ? quick : brush; o.size = Math.max(1, Math.min(4000, Math.round(o.size * (k === ']' ? 1.25 : 0.8)))); renderOptions(); drawOverlay(); return true; }
       if (/^[0-9]$/.test(k) && PAINTS.includes(tool)) { brush.opacity = k === '0' ? 100 : +k * 10; renderOptions(); return true; }
       if (/^[0-9]$/.test(k) && l && tool === 'move') { l.opacity = k === '0' ? 100 : +k * 10; commit('Opacity'); renderLayers(); redraw(); return true; }
       if ((k === 'Delete' || k === 'Backspace') && l) { clearSelection(); return true; }
@@ -1163,8 +1364,12 @@
       if (tool === 'brush' || tool === 'eraser') {
         items.push(num('Size', brush, 'size', 1, 4000, 'Brush size in pixels of the composition ([ and ])', 'px'), num('Hardness', brush, 'hard', 0, 100, 'How firm the edge of the brush is', '%'), num('Opacity', brush, 'opacity', 1, 100, 'How much one stroke lays down (number keys: 5 = 50%)', '%'));
         if (l) items.push(h('span', { class: 'muted ly-what' }, l.type === 'paint' && target !== 'mask' ? `paints on “${l.name}”` : `paints the mask of “${l.name}”: dark hides, light reveals`));
+      } else if (tool === 'quick') {
+        items.push(num('Size', quick, 'size', 4, 2000, 'Brush size in pixels of the composition ([ and ])', 'px'), num('Tolerance', opt, 'tol', 0, 255, 'How far the selection spreads into colours unlike those under the brush'),
+          UI.checkbox('Refine edges', opt.refine, (v) => { opt.refine = v; }).el, h('span', { class: 'muted ly-what' }, 'brush over what to select — Alt takes away'));
       } else if (tool === 'bucket' || tool === 'wand') {
         items.push(num('Tolerance', opt, 'tol', 0, 255, 'How different a colour may be and still count as the same'), UI.checkbox('Contiguous', opt.contig, (v) => { opt.contig = v; }).el);
+        if (tool === 'wand') items.push(UI.checkbox('Refine edges', opt.refine, (v) => { opt.refine = v; }).el, UI.checkbox('Fill holes', opt.holes, (v) => { opt.holes = v; }).el, h('span', { class: 'muted ly-what' }, 'Shift adds, Alt takes away'));
         if (tool === 'bucket') items.push(num('Opacity', brush, 'opacity', 1, 100, '', '%'));
       } else if (tool === 'gradient') {
         items.push(UI.checkbox('Foreground to transparent', opt.gradAlpha, (v) => { opt.gradAlpha = v; }).el, num('Opacity', brush, 'opacity', 1, 100, '', '%'), h('span', { class: 'muted ly-what' }, 'drag across the picture'));
@@ -1207,7 +1412,7 @@
         historyPanel,
         h('div', { class: 'panel' }, h('div', { class: 'ph' }, icon('circle-info'), h('span', null, 'Keys')),
           h('div', { class: 'pb muted ly-keys' },
-            ...[['V', 'move'], ['M', 'select a rectangle'], ['L', 'lasso'], ['W', 'magic wand'], ['B / E', 'brush / eraser'], ['G', 'paint bucket'], ['T', 'text'], ['I', 'eyedropper'], ['X / D', 'switch colours / black and white'], ['[ ]', 'brush size'],
+            ...[['V', 'move'], ['M', 'select a rectangle'], ['L', 'lasso'], ['W', 'quick selection'], [UI.keys('Shift+W'), 'magic wand'], ['B / E', 'brush / eraser'], ['G', 'paint bucket'], ['T', 'text'], ['I', 'eyedropper'], ['X / D', 'switch colours / black and white'], ['[ ]', 'brush size'],
               [UI.keys('Ctrl+D'), 'deselect'], [UI.keys('Ctrl+J'), 'copy to a new layer'], [UI.keys('Ctrl+E'), 'merge down'], [UI.keys('Alt+Backspace'), 'fill'], ['Space', 'move the view']].map(([k, t]) => h('div', null, h('b', null, k), ' ', t)))));
     }
     const colorPane = h('div', { class: 'toolpane ly-colorpane' }), propsPane = h('div', { class: 'toolpane' }), layersPane = h('div', { class: 'toolpane ly-layers' });
@@ -1432,11 +1637,11 @@
       el, left, right, topbar, bottombar, show, onKey, storeKeys, newFromPhotos, exportTo, renderFull, open, menus, addDoc,
       get doc() { return doc; }, get tool() { return tool; }, setTool, addPhoto, addPaint, addFill, addText, addAdjust, select: (id) => { selId = id; renderLayers(); renderProps(); redraw(); }, sel,
       undo: doUndo, redo: doRedo, commit, redraw, draw, subjectMask, invertMask, addMask, maskOf, pixOf, view, comps, setColors, colors: () => [fg, bg], brush, opt,
-      selectRect: (x, y, w, hgt, mode) => select((c) => c.fillRect(x, y, w, hgt), mode || 'new'), selectAll, selectInverse, deselect: dropSelection, selection: () => selc, selectionBox, wandAt,
+      selectRect: (x, y, w, hgt, mode) => select((c) => c.fillRect(x, y, w, hgt), mode || 'new'), selectAll, selectInverse, deselect: dropSelection, selection: () => selc, selectionBox, wandAt, quickStroke, quick,
       fillWith, clearSelection, bucketAt, gradientFromTo, strokeThrough, layerViaCopy, mergeDown, flatten, stampVisible, cropToSelection, styleDialog, setStyle,
       setTarget: (t) => { target = t; renderLayers(); }, working: () => working, history: () => ({ labels: hist.map(e => e.label), at: hi }), goto, preview: () => comp
     };
   }
 
-  global.PJ.Layers = { create, compose, flood, BLENDS, toLayer, corners, textSize, docToBits };
+  global.PJ.Layers = { create, compose, flood, planes, region, fillHoles, refineEdges, BLENDS, toLayer, corners, textSize, docToBits };
 })(window);
