@@ -1,5 +1,15 @@
 # Changes
 
+## Unreleased
+
+**New**
+- Layers works the way layer editors do: a tool palette beside the picture, an options bar and File / Edit / Image / Layer / Select menus above it, and Colour, Properties, History and Layers panels
+- Layers to paint on, with a brush, an eraser, a paint bucket and a gradient, foreground and background colours, swatches and an eyedropper
+- Selections: rectangle, ellipse, lasso, magic wand and Select → Subject, with add, subtract, feather, inverse; painting, filling and deleting stay inside the selection; Layer via Copy, mask from selection, crop to selection
+- Layer styles: drop shadow, outer glow, outline and colour overlay; a Fill value beside Opacity; lock; drag layers to reorder them
+- Merge Down, Stamp Visible, Flatten Image, Rasterize Layer, Canvas Size; adjustment presets (Black & White, Invert, Blur …); a font choice for text
+- A History panel: click any earlier step to go back to it
+
 ## 2.5.0
 
 **New**

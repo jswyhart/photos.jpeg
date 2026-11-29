@@ -995,6 +995,46 @@ test('layers: blend modes, opacity, masks and adjustments put a picture together
   return `${r.doc[0]} × ${r.doc[1]} composition exported`;
 });
 
+test('layers: painting, selections, fills, the magic wand, layer styles, flatten and history', async () => {
+  const r = await page(async () => {
+    const App = PJ.App, Cat = PJ.Catalog, L = App.layers, w = (ms) => new Promise(r => setTimeout(r, ms));
+    const had = Cat.state.comps.length, out = {};
+    App.setModule('layers');
+    L.open(L.addDoc('Paint test', 400, 300, '#ffffff'));
+    const px = (x, y) => { L.draw(); return Array.from(L.preview().getContext('2d', { willReadFrequently: true }).getImageData(x, y, 1, 1).data.slice(0, 3)); };
+    L.addPaint(); L.setColors('#ff0000', '#ffffff'); L.brush.size = 40; L.brush.hard = 100; L.brush.opacity = 100;
+    L.strokeThrough([[50, 150], [350, 150]], false);
+    out.stroke = px(200, 150); out.beside = px(200, 60);
+    L.brush.opacity = 50; L.strokeThrough([[50, 250], [350, 250]], false); out.halfStroke = px(200, 250); L.brush.opacity = 100;
+    // a selection says where a fill goes; the eraser takes paint away again
+    L.selectRect(0, 0, 200, 300); out.box = L.selectionBox();
+    L.fillWith('#0000ff'); out.inside = px(100, 60); out.outside = px(300, 60);
+    L.strokeThrough([[20, 60], [380, 60]], true); out.erasedIn = px(100, 60); out.erasedOut = px(300, 60);
+    L.deselect(); out.noSel = L.selection() === null;
+    // the magic wand finds the blue half below the erased line (the fill went over the red strokes there)
+    L.opt.tol = 20; L.opt.contig = true; L.wandAt(100, 110); out.wand = L.selectionBox(); L.selectInverse(); out.inverse = L.selectionBox(); L.deselect();
+    // an outline round the layer shows outside what is painted
+    out.beforeStyle = px(215, 110);
+    L.setStyle(L.sel(), { stroke: { color: '#00ff00', size: 10 } }); out.outline = px(206, 110); out.farFromIt = px(300, 20);
+    L.addText(); out.text = L.sel().type;
+    const n = L.doc.layers.length; await L.flatten(); out.flat = [n, L.doc.layers.length, L.doc.layers[0].type, L.pixOf(L.doc.layers[0]).width];
+    out.afterFlat = px(206, 110);
+    const hst = L.history(); out.labels = hst.labels; L.undo(); out.undone = L.doc.layers.length; L.goto(0); out.start = L.doc.layers.length; L.goto(hst.at); out.back = L.doc.layers.length;
+    out.keys = L.storeKeys().filter(k => k.startsWith('lp_')).length;
+    Cat.state.comps.length = had; L.open(Cat.state.comps[0] || null); await Cat.save(); App.runCommand('library');
+    return out;
+  });
+  const is = (a, b, t) => a.every((v, i) => Math.abs(v - b[i]) <= (t || 3));
+  assert(is(r.stroke, [255, 0, 0]) && is(r.beside, [255, 255, 255]) && is(r.halfStroke, [255, 128, 128], 6), 'the brush: ' + JSON.stringify(r));
+  assert(is(r.box, [0, 0, 200, 300], 2) && is(r.inside, [0, 0, 255]) && is(r.outside, [255, 255, 255]), 'a fill stays inside the selection: ' + JSON.stringify(r));
+  assert(is(r.erasedIn, [255, 255, 255]) && is(r.erasedOut, [255, 255, 255]) && r.noSel, 'the eraser: ' + JSON.stringify(r));
+  assert(r.wand && r.wand[0] <= 2 && Math.abs(r.wand[2] - 200) <= 3 && r.wand[1] > 60 && r.wand[1] < 95 && r.wand[1] + r.wand[3] >= 298 && r.inverse && r.inverse[2] >= 398, 'the magic wand and the inverse: ' + JSON.stringify(r));
+  assert(is(r.beforeStyle, [255, 255, 255]) && is(r.outline, [0, 255, 0], 8) && is(r.farFromIt, [255, 255, 255]), 'the outline style: ' + JSON.stringify(r));
+  assert(r.flat[0] === 2 && r.flat[1] === 1 && r.flat[2] === 'paint' && r.flat[3] === 400 && is(r.afterFlat, [0, 255, 0], 8), 'flatten keeps the picture: ' + JSON.stringify(r));
+  assert(r.labels.includes('Brush') && r.labels.includes('Fill') && r.labels.includes('Eraser') && r.labels.includes('Layer style') && r.labels[r.labels.length - 1] === 'Flatten image' && r.undone === 2 && r.start === 0 && r.back === 1 && r.keys > 0, 'history: ' + JSON.stringify(r));
+  return `${r.labels.length} history steps`;
+});
+
 test('updates: a newer release is shown with what is new, downloaded and checked; a download that does not match is refused', async () => {
   const base = `http://127.0.0.1:${+port + 2}`, sha = createHash('sha256').update(fakeSetup).digest('hex');
   const here = await page(() => PJ.API.appVersion);
