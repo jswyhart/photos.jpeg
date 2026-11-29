@@ -84,7 +84,8 @@
         name: p => (p.name || '').toLowerCase(),
         rating: p => p.rating || 0,
         edited: p => (p.history[p.historyIndex] || {}).t || 0,
-        size: p => (p.width || 0) * (p.height || 0)
+        size: p => (p.width || 0) * (p.height || 0),
+        sharp: p => p.sharp == null ? -1 : p.sharp
       }[view.sort] || (p => 0);
       const idx = new Map(Cat.state.photos.map((p, i) => [p.id, i]));
       list = list.slice().sort((a, b) => {
@@ -421,7 +422,7 @@
       view.edited = ['edited', 'unedited'].includes(v) ? v : 'all';
       app.refresh();
     });
-    const sortSel = h('select', { title: 'Sort' }, [['capture', 'Capture time'], ['import', 'Added order'], ['name', 'File name'], ['rating', 'Rating'], ['edited', 'Edit time'], ['size', 'Pixel count']].map(([v, l]) => h('option', { value: v }, l)));
+    const sortSel = h('select', { title: 'Sort' }, [['capture', 'Capture time'], ['import', 'Added order'], ['name', 'File name'], ['rating', 'Rating'], ['edited', 'Edit time'], ['size', 'Pixel count'], ['sharp', 'Sharpness']].map(([v, l]) => h('option', { value: v }, l)));
     sortSel.value = view.sort;
     sortSel.addEventListener('change', () => { view.sort = sortSel.value; Cat.setPref('lib.sort', view.sort); app.refresh(); });
     const dirBtn = h('button', { class: 'btn sm icon', title: 'Sort direction' }, icon(view.desc ? 'arrow-down-wide-short' : 'arrow-up-short-wide'));
@@ -691,7 +692,9 @@
       add('Flash', e.flash);
       add('Artist', e.artist);
       add('Copyright', e.copyright);
-      add('GPS', e.gps ? `${e.gps.lat.toFixed(5)}, ${e.gps.lon.toFixed(5)}` : '');
+      const where = Cat.gpsOf(p);
+      add('GPS', where ? `${where.lat.toFixed(5)}, ${where.lon.toFixed(5)}${p.gps ? ' (set on the map)' : ''}` : '');
+      add('Sharpness', p.sharp != null && p.kind !== 'video' ? `${p.sharp} of 100` : '');
       add('Imported', UI.fmtDate(p.importedAt));
       metaPanel.body.append(
         h('div', { class: 'field' }, h('span', null, 'Rating'), ratingRow),

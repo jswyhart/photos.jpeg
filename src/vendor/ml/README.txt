@@ -32,5 +32,14 @@ face_recognition_sface_2021dec.onnx
     https://huggingface.co/opencv/face_recognition_sface — Apache License 2.0.
     Turns a face into 128 numbers that are close together for the same person.
 
+realesr-general-x4v3.onnx
+    Real-ESRGAN "general x4 v3" (SRVGGNetCompact, 1.2 M parameters) by Xintao Wang et al. —
+    https://github.com/xinntao/Real-ESRGAN — BSD 3-Clause licence.
+    ONNX export of the official weights from https://huggingface.co/jonathanst29/tinier-upscale-models
+    (fp32, opset 17, any size; input 1×3×h×w in 0…1, output 1×3×4h×4w).
+    Used for the export size "Enlarge 2× with AI upscaling" (the 4× result is averaged down to 2×).
+    It runs on the graphics card; that runtime and the AI noise-reduction model are larger and are
+    downloaded on first use — see models/README.txt at the top of the repository.
+
 The models run in their own thread (js/aiworker.js). The scene model also
 provides keyword suggestions in the Library (PJ.AIMask.describe).

@@ -2,6 +2,8 @@
  * photos.jpeg — Map view: geotagged photos on an OpenStreetMap slippy map.
  * Photos are clustered on screen; clicking a cluster shows its photos and can select them or
  * narrow the Library to them. Tiles can be turned off in Preferences (markers still work).
+ * Photos are given a place by dropping them on the map (from the filmstrip), from the map's
+ * right-click menu, or from a GPX track log matched by capture time.
  * ===================================================================== */
 (function (global) {
   'use strict';
@@ -16,9 +18,48 @@
   const x2lon = (x) => x / TILE * 360 - 180;
   const y2lat = (y) => { const n = Math.PI - 2 * Math.PI * y / TILE; return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
 
-  function gpsOf(p) {
-    const g = p.exif && p.exif.gps;
-    return g && Number.isFinite(g.lat) && Number.isFinite(g.lon) && (g.lat || g.lon) ? g : null;
+  const gpsOf = (p) => Cat.gpsOf(p);
+
+  /* ---- GPX track logs ---- */
+  /** The points of a GPX file that carry a time: [{ t (ms, UTC), lat, lon }], in time order. */
+  function parseGpx(text) {
+    const pts = [], re = /<(?:trkpt|rtept|wpt)\b([^>]*)>([\s\S]*?)<\/(?:trkpt|rtept|wpt)>/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const lat = /\blat\s*=\s*["']([^"']+)["']/.exec(m[1]), lon = /\blon\s*=\s*["']([^"']+)["']/.exec(m[1]), tm = /<time>\s*([^<]+?)\s*<\/time>/.exec(m[2]);
+      if (!lat || !lon || !tm) continue;
+      const t = Date.parse(tm[1]), la = parseFloat(lat[1]), lo = parseFloat(lon[1]);
+      if (Number.isFinite(t) && Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90 && Math.abs(lo) <= 180) pts.push({ t, lat: la, lon: lo });
+    }
+    return pts.sort((a, b) => a.t - b.t);
+  }
+  /** A photo's capture time as UTC milliseconds, when the camera's clock was offMin minutes ahead of UTC. */
+  function captureUtc(p, offMin) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})/.exec(p.captureTime || '');
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) - offMin * 60000 : NaN;
+  }
+  /** Where the track was at time t: between two points when both are near, else the nearest one; null when none is within tolMs. */
+  function trackAt(pts, t, tolMs) {
+    if (!pts.length || !Number.isFinite(t)) return null;
+    let lo = 0, hi = pts.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (pts[mid].t < t) lo = mid + 1; else hi = mid; }
+    const b = pts[lo], a = pts[Math.max(0, lo - 1)];
+    if (a !== b && a.t <= t && t <= b.t && b.t - a.t <= 2 * tolMs) {
+      const f = (t - a.t) / Math.max(1, b.t - a.t);
+      return { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f };
+    }
+    const near = Math.abs(a.t - t) <= Math.abs(b.t - t) ? a : b;
+    return Math.abs(near.t - t) <= tolMs ? { lat: near.lat, lon: near.lon } : null;
+  }
+  /** Which of the photos the track gives a place: [{ p, lat, lon }]. keep: photos that already have a place are left alone. */
+  function matchTrack(photos, pts, offMin, tolMin, keep) {
+    const out = [];
+    for (const p of photos) {
+      if (keep && gpsOf(p)) continue;
+      const g = trackAt(pts, captureUtc(p, offMin), tolMin * 60000);
+      if (g) out.push({ p, lat: g.lat, lon: g.lon });
+    }
+    return out;
   }
 
   function create(app, library) {
@@ -29,9 +70,12 @@
     const zin = h('button', { class: 'btn icon sm', title: 'Zoom in' }, icon('plus'));
     const zout = h('button', { class: 'btn icon sm', title: 'Zoom out' }, icon('minus'));
     const fitb = h('button', { class: 'btn icon sm', title: 'Show all photos' }, icon('expand'));
+    const gpxb = h('button', { class: 'btn icon sm', title: 'Place photos from a GPX track log (a phone or GPS logger that was with the camera)' }, icon('route'));
+    const undob = h('button', { class: 'btn icon sm', title: 'Undo the last change of place' }, icon('rotate-left'));
+    undob.disabled = true;
     const attrib = h('div', { class: 'map-attrib' }, '© OpenStreetMap contributors');
     const none = h('div', { class: 'map-none hidden' });
-    const el = h('div', { class: 'map-view hidden', tabindex: '0' }, tiles, canvas, h('div', { class: 'map-tools' }, zin, zout, fitb), info, attrib, none, popup);
+    const el = h('div', { class: 'map-view hidden', tabindex: '0' }, tiles, canvas, h('div', { class: 'map-tools' }, zin, zout, fitb, gpxb, undob), info, attrib, none, popup);
 
     let z = 2, cx = TILE / 2, cy = TILE / 2; // centre in zoom-0 world pixels
     let points = [], clusters = [], noGps = 0, shown = false, fitted = false;
@@ -54,7 +98,8 @@
       // nothing to show: say why, instead of an empty world
       none.classList.toggle('hidden', points.length > 0);
       if (!points.length) none.replaceChildren(h('b', null, list.length ? 'None of these photos has a location' : 'No photos here'),
-        h('div', null, list.length ? 'Photos show up on the map when the camera or phone stored where they were taken (GPS). ' + (list.length === Cat.state.photos.length ? '' : 'Other folders or collections may have some — choose All Photographs on the left to see every photo with a location.') : 'Choose another folder or collection on the left, or clear the filters above.'));
+        h('div', null, list.length ? 'Photos show up on the map when the camera or phone stored where they were taken (GPS). ' + (list.length === Cat.state.photos.length ? '' : 'Other folders or collections may have some — choose All Photographs on the left to see every photo with a location. ') : 'Choose another folder or collection on the left, or clear the filters above.'),
+        list.length ? h('div', { style: { marginTop: '6px' } }, 'To place photos yourself: drag them from the strip below onto the map, or right-click the map.') : null);
       draw();
     }
     function fit() {
@@ -69,6 +114,107 @@
       cy -= 30 / scale();
       draw();
     }
+
+    /* ---- giving photos a place ---- */
+    const undo = [];      // each entry: [[photo, the p.gps it had before], …]
+    /** Put photos at a place ({ lat, lon }), or take their place away (null). list: photos, or [{ p, lat, lon }] with a place each. */
+    function setPlace(list, at, what) {
+      const step = [];
+      for (const it of list) {
+        const p = it.p || it, g = it.p ? it : at;
+        step.push([p, p.gps]);
+        if (g) p.gps = { lat: +g.lat.toFixed(6), lon: +g.lon.toFixed(6) };
+        else if (p.exif && p.exif.gps) p.gps = { none: true };      // the camera stored one: remember that it was taken off
+        else delete p.gps;
+      }
+      if (!step.length) return;
+      undo.push(step); if (undo.length > 30) undo.shift();
+      undob.disabled = false;
+      Cat.scheduleSave(); Cat.events.emit('meta', step.map(s => s[0]), {});
+      fitted = true; setData(); hidePopup();
+      if (what) UI.toast(what, 'location-dot');
+    }
+    undob.addEventListener('click', () => {
+      const step = undo.pop();
+      undob.disabled = !undo.length;
+      if (!step) return;
+      for (const [p, before] of step) { if (before) p.gps = before; else delete p.gps; }
+      Cat.scheduleSave(); Cat.events.emit('meta', step.map(s => s[0]), {});
+      setData(); hidePopup();
+    });
+    const placeAt = (sx, sy) => { const [wx, wy] = toWorld(sx, sy); return { lat: y2lat(Math.max(0, Math.min(TILE, wy))), lon: x2lon(((wx % TILE) + TILE) % TILE) }; };
+    const plural = (n) => `${n} photo${n === 1 ? '' : 's'}`;
+    // photos dragged from the filmstrip (or the grid)
+    el.addEventListener('dragover', (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('application/x-pj-ids')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+    el.addEventListener('drop', (e) => {
+      let ids = [];
+      try { ids = JSON.parse(e.dataTransfer.getData('application/x-pj-ids') || '[]'); } catch (_) { }
+      const ps = ids.map(id => Cat.get(id)).filter(Boolean);
+      if (!ps.length) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      setPlace(ps, placeAt(e.clientX - r.left, e.clientY - r.top), `${plural(ps.length)} placed`);
+    });
+    el.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('.map-popup, .map-tools')) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect(), at = placeAt(e.clientX - r.left, e.clientY - r.top);
+      const c = hit(e.clientX - r.left, e.clientY - r.top);
+      const ps = app.selectedIds().map(id => Cat.get(id)).filter(Boolean), placed = ps.filter(p => gpsOf(p));
+      const items = [];
+      if (ps.length) items.push({ label: `Put the ${ps.length === 1 ? 'selected photo' : ps.length + ' selected photos'} here`, icon: 'location-dot', action: () => setPlace(ps, at, `${plural(ps.length)} placed`) });
+      if (c) items.push({ label: `Take ${c.items.length === 1 ? 'this photo' : 'these ' + c.items.length + ' photos'} off the map`, icon: 'location-pin-lock', action: () => setPlace(c.items, null, `${plural(c.items.length)} taken off the map`) });
+      else if (placed.length) items.push({ label: `Take the ${placed.length === 1 ? 'selected photo' : placed.length + ' selected photos'} off the map`, icon: 'location-pin-lock', action: () => setPlace(placed, null, `${plural(placed.length)} taken off the map`) });
+      items.push({ label: 'Place photos from a GPX track log…', icon: 'route', action: () => gpxDialog() });
+      UI.menu(e.clientX, e.clientY, items);
+    });
+
+    /** Read a track log and give the photos taken along it their place. */
+    async function gpxDialog() {
+      if (!API.openTextFiles) return UI.toast('Track logs cannot be opened on this platform', 'circle-info');
+      const files = await API.openTextFiles('Open a GPX track log', ['gpx']).catch(() => []);
+      if (!files || !files.length) return;
+      const pts = [];
+      for (const f of files) pts.push(...parseGpx(f.text || ''));
+      pts.sort((a, b) => a.t - b.t);
+      if (!pts.length) return UI.toast('No track points with a time were found in that file', 'triangle-exclamation');
+      const shown = app.visible().filter(p => p.captureTime), sel = app.selectedIds().map(id => Cat.get(id)).filter(p => p && p.captureTime);
+      // the camera's clock: this computer's own zone on the day of the track is the likeliest
+      const o = { off: -new Date(pts[0].t).getTimezoneOffset(), tol: 10, keep: true, who: sel.length > 1 ? 'sel' : 'shown' };
+      const offSel = h('select', null, Array.from({ length: 105 }, (_, i) => -720 + i * 15).map(mn => {
+        const a = Math.abs(mn), s = `UTC${mn < 0 ? '−' : '+'}${Math.floor(a / 60)}${a % 60 ? ':' + String(a % 60).padStart(2, '0') : ''}`;
+        return h('option', { value: mn }, mn === o.off ? s + ' (this computer)' : s);
+      }));
+      offSel.value = String(Math.round(o.off / 15) * 15);
+      const whoSel = h('select', null, h('option', { value: 'shown' }, `The ${shown.length} photos shown`), sel.length ? h('option', { value: 'sel' }, `The ${sel.length} selected`) : null);
+      whoSel.value = o.who;
+      const tolIn = h('input', { type: 'number', min: 1, max: 720, value: o.tol, style: { width: '80px' } });
+      tolIn.addEventListener('keydown', e => e.stopPropagation());
+      const keep = UI.checkbox('Leave photos that already have a place as they are', o.keep, (v) => { o.keep = v; count(); });
+      const note = h('div', { class: 'muted', style: { marginTop: '10px' } });
+      const fmt = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+      let found = [];
+      function count() {
+        o.off = +offSel.value; o.tol = Math.max(1, +tolIn.value || 10); o.who = whoSel.value;
+        const list = o.who === 'sel' ? sel : shown;
+        found = matchTrack(list, pts, o.off, o.tol, o.keep);
+        note.textContent = `${found.length} of ${list.length} photos were taken along this track.` + (found.length ? '' : ' If that should not be so, the camera clock was probably set to another time zone.');
+        const b = m && m.el && m.el.querySelector('.btn.primary'); if (b) b.disabled = !found.length;
+      }
+      [offSel, whoSel].forEach(x => x.addEventListener('change', count)); tolIn.addEventListener('input', count);
+      const field = (label, c) => h('label', { class: 'field' }, h('span', null, label), c);
+      let m = null;
+      m = UI.modal({
+        title: 'Place photos from a track log', icon: 'route',
+        body: h('div', null,
+          h('p', { class: 'muted', style: { marginTop: 0 } }, `${pts.length} track points, from ${fmt(pts[0].t)} to ${fmt(pts[pts.length - 1].t)}. Each photo is placed where the track was when it was taken.`),
+          h('div', { class: 'form-grid' }, field('Photos', whoSel), field('The camera clock was set to', offSel), field('Furthest from a track point (minutes)', tolIn)),
+          keep.el, note),
+        buttons: [{ label: 'Cancel' }, { label: 'Place photos', primary: true, icon: 'location-dot', onClick: () => { if (found.length) { setPlace(found, null, `${plural(found.length)} placed from the track`); fit(); } } }]
+      });
+      count();
+    }
+    gpxb.addEventListener('click', () => gpxDialog());
 
     /* ---- tiles ---- */
     function drawTiles() {
@@ -238,6 +384,7 @@
     let drag = null, moved = false, pinch = null;
     el.addEventListener('pointerdown', (e) => {
       if (e.target.closest('.map-popup, .map-tools')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;      // the right button opens the menu
       el.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, [e.offsetX, e.offsetY]);
       if (pointers.size === 1) { drag = { x: e.clientX, y: e.clientY, cx, cy }; moved = false; }
@@ -322,9 +469,9 @@
       hide() { shown = false; el.classList.add('hidden'); hidePopup(); },
       refresh() { if (shown) setData(); },
       redrawMarkers() { if (shown) drawMarkers(); },
-      fit, get shown() { return shown; }
+      fit, setPlace, get shown() { return shown; }
     };
   }
 
-  global.PJ.MapView = { create, gpsOf };
+  global.PJ.MapView = { create, gpsOf, parseGpx, matchTrack, trackAt };
 })(window);

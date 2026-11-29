@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+**New**
+- Map: photos can be given a place — drag them from the filmstrip onto the map, or right-click the map; a GPX track log from a phone or GPS logger places a whole shoot by capture time. Each change can be undone, and photos can be taken off the map
+- Export: "Camera metadata, without the location" keeps camera, lens and exposure data and leaves out where the photo was taken
+- Export: the watermark can be a logo (a PNG, JPEG or WebP picture) instead of text
+- Time-lapse: Photo → Make a Time-lapse Video… turns the selected photos, with their edits, into an MP4
+- Culling: Photo → Find the Sharpest… ranks the selected shots by sharpness; the Library can sort by sharpness; focus peaking (F in Develop) marks what is sharp
+- AI noise reduction: Photo → Reduce Noise with AI… cleans high-ISO photos with a neural network and saves the result as a new picture next to the original. It runs on this computer's graphics card (the fast or the power-saving one, Preferences → AI features run on); its files (88 MB) are downloaded the first time, after asking
+- AI upscaling: Export → Image sizing → "Enlarge 2× with AI upscaling" (Windows and Mac apps)
+
 ## 2.4.2
 
 **Better**

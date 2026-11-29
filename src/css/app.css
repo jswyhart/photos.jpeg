@@ -581,6 +581,14 @@ body.touch select, body.touch input[type="text"], body.touch input[type="search"
 .btn.chip { border-radius: 999px; }
 .map-none { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; max-width: 420px; background: rgba(29,30,34,.94); border: 1px solid var(--border); border-radius: 8px; padding: 14px 18px; font-size: 12.5px; line-height: 1.5; color: var(--text-2); text-align: center; pointer-events: none; }
 .mask-how { margin: 2px 0 6px; padding: 7px 9px; border-radius: 6px; background: rgba(79,143,247,.14); border: 1px solid rgba(79,143,247,.45); color: var(--text); font-size: 11.5px; line-height: 1.45; }
+.sharp-list { max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.sharp-row { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 6px; border: 1px solid transparent; cursor: pointer; }
+.sharp-row:hover { background: rgba(255,255,255,.05); }
+.sharp-row.best { border-color: rgba(79,143,247,.6); background: rgba(79,143,247,.1); }
+.sharp-row img, .sharp-row .ph { width: 54px; height: 40px; object-fit: cover; border-radius: 3px; background: #222; display: flex; align-items: center; justify-content: center; flex: none; }
+.sharp-row .sr-n { flex: 1; min-width: 0; font-size: 12px; } .sharp-row .sr-n > div:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sharp-row .sr-bar { height: 4px; background: #33363c; border-radius: 2px; margin-top: 5px; overflow: hidden; } .sharp-row .sr-bar i { display: block; height: 100%; background: var(--accent); }
+.sharp-row b { font-family: var(--mono); font-size: 12px; }
 .map-none b { display: block; color: var(--text); font-size: 13.5px; margin-bottom: 4px; }
 
 /* ---------- Duplicates ---------- */

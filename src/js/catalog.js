@@ -345,6 +345,16 @@
   function pref(k, def) { return state.prefs[k] === undefined ? def : state.prefs[k]; }
 
   /* ---------------- Queries ---------------- */
+  /**
+   * Where a photo was taken: { lat, lon } or null. A place given on the map (p.gps) wins over what the
+   * camera stored (p.exif.gps); p.gps = { none: true } means the location was taken off on purpose.
+   */
+  function gpsOf(p) {
+    const u = p.gps;
+    if (u) return !u.none && Number.isFinite(u.lat) && Number.isFinite(u.lon) ? u : null;
+    const g = p.exif && p.exif.gps;
+    return g && Number.isFinite(g.lat) && Number.isFinite(g.lon) && (g.lat || g.lon) ? g : null;
+  }
   function displayName(p) { return p.copyName ? `${p.name} (${p.copyName})` : p.name; }
   function folders() {
     const m = new Map();
@@ -359,7 +369,7 @@
     addCollection, removeCollection, addToCollection, removeFromCollection, clearCollection,
     allPresets, addUserPreset, removeUserPreset, renameUserPreset, presetPartial,
     pickGroups, applyGroups, groupsInPartial, groupEdited, isEdited,
-    setPref, pref, displayName, folders, uid,
+    setPref, pref, displayName, gpsOf, folders, uid,
     get: (id) => state.byId.get(id)
   };
 })(window);

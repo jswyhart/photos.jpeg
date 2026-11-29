@@ -454,6 +454,78 @@
     }
   }
 
+  /**
+   * Encode pictures that the caller makes one by one into an MP4 file without sound (a time-lapse).
+   * o: { vcodec, vquality, width, height (even), fps, conflict }; next(i) → a canvas for frame i, or null
+   * when there are no more. Returns { path, frames, codec, warnings }, or null when the file exists and
+   * is skipped, or when it was cancelled (nothing is kept then).
+   */
+  async function encodeFrames(path, o, next, signal) {
+    if (!hasWebCodecs()) throw new Error('Video export needs WebCodecs (Chrome/Edge 94+, Safari 16.4+, macOS 13.3+)');
+    const outW = o.width, outH = o.height, fps = o.fps || 24, warnings = [];
+    const bitrate = Math.round(outW * outH * Math.min(fps, 60) * (BPP[o.vquality] || BPP.high));
+    const enc = await pickEncoder(o.vcodec || 'avc', outW, outH, fps, bitrate);
+    if (!enc) throw new Error(`No video encoder available for ${outW}×${outH} on this system`);
+    if (enc.codec !== (o.vcodec || 'avc')) warnings.push(`${o.vcodec === 'hevc' ? 'HEVC' : 'H.264'} encoding isn't available here — used ${enc.codec.toUpperCase()} instead`);
+    const handle = await API.openWrite(path, o.conflict || 'unique');
+    if (handle === null) return null;
+    const sink = { write: (b) => API.writeChunk(handle, b), patch: (off, b) => API.writeAt(handle, off, b), close: () => Promise.resolve() };
+    const mux = new MP4.Muxer(sink, { codec: enc.codec, width: outW, height: outH, timescale: 90000, codecString: enc.config.codec }, null);
+    await mux.start();
+    let encError = null, writeChain = Promise.resolve();
+    let annexB = null, annexDesc = null, annexDescSent = false;
+    const dur = Math.round(1e6 / fps);
+    const encoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        let data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
+        let desc = meta && meta.decoderConfig && meta.decoderConfig.description;
+        if (annexB === null) annexB = !desc && (enc.codec === 'avc' || enc.codec === 'hevc') && isAnnexB(data);
+        if (annexB) {
+          let nals = splitAnnexB(data);
+          if (!annexDesc) annexDesc = enc.codec === 'hevc' ? hvcCFromNals(nals) : avcCFromNals(nals);
+          if (!annexDescSent && annexDesc) { desc = annexDesc; annexDescSent = true; }
+          nals = nals.filter(x => enc.codec === 'hevc' ? ![32, 33, 34].includes((x[0] >> 1) & 63) : ![7, 8].includes(x[0] & 31));
+          data = lengthPrefixed(nals);
+        }
+        const pts = chunk.timestamp, d = chunk.duration || dur, key = chunk.type === 'key';
+        writeChain = writeChain.then(() => mux.addVideo(data, pts, d, key, desc));
+      },
+      error: (e) => { encError = e; }
+    });
+    encoder.configure(enc.config);
+    const keyEvery = Math.max(1, Math.round(fps * 2));
+    let n = 0, cancelled = false;
+    try {
+      for (; ; n++) {
+        if (signal && signal.cancelled) { cancelled = true; break; }
+        const pic = await next(n);
+        if (!pic) break;
+        if (encError) throw encError;
+        const vf = new VideoFrame(pic, { timestamp: Math.round(n * 1e6 / fps), duration: dur });
+        while (encoder.encodeQueueSize > 4) await new Promise(r2 => setTimeout(r2, 4));
+        encoder.encode(vf, { keyFrame: n % keyEvery === 0 });
+        vf.close();
+      }
+      if (signal && signal.cancelled) cancelled = true;
+      if (cancelled || !n) {
+        try { if (API.abortWrite) await API.abortWrite(handle); else await API.closeWrite(handle); } catch (_) { }
+        if (!cancelled) throw new Error('There were no pictures to encode');
+        return null;
+      }
+      await encoder.flush();
+      await writeChain;
+      if (encError) throw encError;
+      await mux.finish();
+      const written = await API.closeWrite(handle);
+      return { path: written || path, frames: n, codec: enc.codec, warnings };
+    } catch (e) {
+      try { if (API.abortWrite) await API.abortWrite(handle); else await API.closeWrite(handle); } catch (_) { }
+      throw e;
+    } finally {
+      try { encoder.close(); } catch (_) { }
+    }
+  }
+
   /** Every frame of [t0, t1) from the best available decoder (WebCodecs, CinemaDNG, or seeking the element). */
   async function* frames(photo, clip, t0, t1, signal) {
     if (clip.cdng) { yield* cdngFrames(clip, t0, t1, signal); return; }
@@ -476,5 +548,5 @@
     } catch (_) { return 0; }
   }
 
-  global.PJ.VExport = { exportClip, hasWebCodecs, SIZES, pickEncoder, frames };
+  global.PJ.VExport = { exportClip, encodeFrames, hasWebCodecs, SIZES, pickEncoder, frames };
 })(window);

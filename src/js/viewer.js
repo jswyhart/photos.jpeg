@@ -18,12 +18,14 @@
     const events = UI.emitter();
     const cv = h('canvas');
     const ov = h('canvas');
+    const pk = h('canvas');       // focus peaking: marks what is sharp, between the picture and the tools' overlay
+    pk.style.pointerEvents = 'none';
     const info = h('div', { class: 'loupe-info hidden' });
     const zoomInd = h('div', { class: 'zoom-ind' });
     const rendering = h('div', { class: 'rendering' }, 'Rendering…');
     const labA = h('div', { class: 'ba-label hidden' }, 'Before');
     const labB = h('div', { class: 'ba-label after hidden' }, 'After');
-    root.append(cv, ov, info, zoomInd, rendering, labA, labB);
+    root.append(cv, pk, ov, info, zoomInd, rendering, labA, labB);
 
     const st = {
       photo: null,
@@ -37,6 +39,7 @@
       split: 0.5,
       holdBefore: false,
       clipping: { hi: false, lo: false },
+      peaking: false,     // mark the sharp edges of what is on screen
       tool: 'none',
       showInfo: 0,
       bg: 'dark',
@@ -271,11 +274,48 @@
     function sizeCanvases() {
       const dpr = window.devicePixelRatio || 1;
       const [vw, vh] = vpSize();
-      for (const c of [cv, ov]) {
+      for (const c of [cv, pk, ov]) {
         const w = Math.round(vw * dpr), hh = Math.round(vh * dpr);
         if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; c.style.width = vw + 'px'; c.style.height = vh + 'px'; }
       }
       return dpr;
+    }
+    /**
+     * Focus peaking: every place of the picture on screen where the brightness changes sharply from one
+     * pixel to the next is marked. It reads what is shown, so it is exact at 100% and a rough guide when
+     * the photo is fitted to the window (a reduced picture looks sharper than it is).
+     */
+    function drawPeaking(src, dpr) {
+      const ctx = pk.getContext('2d');
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, pk.width, pk.height);
+      if (!st.peaking || !st.photo || !(st.live || st.after)) return;
+      const [fw, fh] = foDims();
+      for (const pane of panes()) {
+        const X0 = Math.max(0, Math.ceil(Math.max(pane.x, pane.ox) * dpr) + 2), Y0 = Math.max(0, Math.ceil(Math.max(pane.y, pane.oy) * dpr) + 2);
+        const X1 = Math.min(cv.width, Math.floor(Math.min(pane.x + pane.w, pane.ox + fw * pane.scale) * dpr) - 2), Y1 = Math.min(cv.height, Math.floor(Math.min(pane.y + pane.h, pane.oy + fh * pane.scale) * dpr) - 2);
+        const w = X1 - X0, hgt = Y1 - Y0;
+        if (w < 8 || hgt < 8) continue;
+        let d;
+        try { d = src.getImageData(X0, Y0, w, hgt).data; } catch (_) { return; }
+        const n = w * hgt, Y0s = new Float32Array(n), Y = new Float32Array(n), L = new Float32Array(n);
+        for (let i = 0, k = 0; k < n; i += 4, k++) Y0s[k] = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+        // grain is not sharpness: the brightness is averaged over 3×3 first, and the mark has to stand well
+        // clear of what the picture's own noise produces (four times the typical value)
+        for (let y = 1; y < hgt - 1; y++) for (let x = 1, k = y * w + 1; x < w - 1; x++, k++) {
+          Y[k] = (Y0s[k - w - 1] + Y0s[k - w] + Y0s[k - w + 1] + Y0s[k - 1] + Y0s[k] + Y0s[k + 1] + Y0s[k + w - 1] + Y0s[k + w] + Y0s[k + w + 1]) / 9;
+        }
+        const w2 = 2 * w, sample = [];
+        for (let y = 3; y < hgt - 3; y++) for (let x = 3, k = y * w + 3; x < w - 3; x++, k++) {
+          L[k] = Math.abs(4 * Y[k] - Y[k - 2] - Y[k + 2] - Y[k - w2] - Y[k + w2]);
+          if ((k % 97) === 0) sample.push(L[k]);
+        }
+        sample.sort((a, b) => a - b);
+        const T = Math.max(30, 4 * (sample[sample.length >> 1] || 0));
+        const out = ctx.createImageData(w, hgt), o = out.data;
+        for (let k = 0; k < n; k++) if (L[k] > T) { const j = k * 4; o[j] = 255; o[j + 1] = 32; o[j + 2] = 96; o[j + 3] = 255; }
+        ctx.putImageData(out, X0, Y0);
+      }
     }
     function drawLayer(ctx, layer, pane, fw, fh) {
       if (!layer) return;
@@ -291,7 +331,7 @@
       ctx.imageSmoothingQuality = 'high';
       labA.classList.add('hidden'); labB.classList.add('hidden');
       const after = st.live || st.after;
-      if (!st.photo || !after) { drawOverlay(); updateInfo(); return; }
+      if (!st.photo || !after) { drawPeaking(ctx, dpr); drawOverlay(); updateInfo(); return; }
       const [fw, fh] = foDims();
       const ps = panes();
       const showBefore = st.holdBefore && st.tool !== 'crop';
@@ -340,6 +380,7 @@
         if (st.compare === 'side') ctx.fillRect(ps[1].x - 1, 0, 2, ps[0].h); else ctx.fillRect(0, ps[1].y - 1, ps[0].w, 2);
       }
       if (showBefore) { labA.classList.remove('hidden'); labA.style.left = '10px'; labA.style.top = '10px'; }
+      drawPeaking(ctx, dpr);
       drawOverlay();
       updateInfo();
       events.emit('view');
@@ -1378,6 +1419,7 @@
       setZoom, zoomAt, currentCenter,
       zoomPercent,
       cycleInfo() { st.showInfo = (st.showInfo + 1) % 3; updateInfo(); },
+      togglePeaking(on) { st.peaking = on == null ? !st.peaking : !!on; draw(); events.emit('peaking', st.peaking); },
       setBg(bg) { root.classList.remove('bg-grey', 'bg-black', 'bg-white'); if (bg !== 'dark') root.classList.add('bg-' + bg); st.bg = bg; },
       // spots
       deleteSelectedSpot() {

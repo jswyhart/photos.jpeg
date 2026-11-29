@@ -18,12 +18,26 @@ static class Models
         ["efficientvit-seg-b1-ade20k.onnx"] = (19312501, "d6013483203730a1b12c700013bd440231d6778064ffdb63b0582785e40e89a5"),
         ["face_detection_yunet_2023mar.onnx"] = (232589, "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
         ["face_recognition_sface_2021dec.onnx"] = (38696353, "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"),
+        ["realesr-general-x4v3.onnx"] = (4866396, "924ebad6532777303582d4ce7811849b88869231a3ae7093e0f21200249df8d5"),
+        // AI noise reduction and the graphics-card runtime (the files of Extra, below)
+        ["nafnet-sidd-width32-h.onnx"] = (58834928, "16bd968f41c22d8de75b9f1221a193ee38be1f891a80d6ae9d3cde12e20b4fd7"),
+        ["ort.webgpu.min.mjs"] = (70742, "329cd956772397a1aedd668e911195d39afefb182f6fc14aafa4f08ac8d8f379"),
+        ["ort-wasm-simd-threaded.asyncify.mjs"] = (53457, "59cf781530e1a16df2a291d78798e3ec1152467edaec402d6f9599d85047c302"),
+        ["ort-wasm-simd-threaded.asyncify.wasm"] = (28747738, "ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec"),
+    };
+
+    /// Files that no build carries, full or lite: they are large and only some people want them, so they are
+    /// always downloaded on first use — from the repository's "models" folder, which is not part of the app.
+    static readonly HashSet<string> Extra = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "nafnet-sidd-width32-h.onnx", "ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm",
     };
 
     const string DefaultBase = "https://raw.githubusercontent.com/jswyhart/photos.jpeg/main/src/vendor/ml/";
+    const string ExtraBase = "https://raw.githubusercontent.com/jswyhart/photos.jpeg/main/models/";
 
     /// Where models come from; PJ_MODEL_URL replaces it (https, or this PC itself — which is how it is tested).
-    static string BaseUrl => Environment.GetEnvironmentVariable("PJ_MODEL_URL") is { Length: > 0 } u ? (u.EndsWith('/') ? u : u + "/") : DefaultBase;
+    static string BaseUrl(string name) => Environment.GetEnvironmentVariable("PJ_MODEL_URL") is { Length: > 0 } u ? (u.EndsWith('/') ? u : u + "/") : Extra.Contains(name) ? ExtraBase : DefaultBase;
 
     public static string Dir => Path.Combine(Storage.Root, "models");
 
@@ -41,7 +55,7 @@ static class Models
     /// Which models there are, how large, and whether this installation has each (in the build or downloaded).
     public static object Status() => Known.Select(k => new
     {
-        name = k.Key, size = k.Value.Size,
+        name = k.Key, size = k.Value.Size, extra = Extra.Contains(k.Key),
         have = File.Exists(Path.Combine(ResourceServer.WebRoot, "vendor", "ml", k.Key)) || Find(k.Key) != null
     }).ToArray();
 
@@ -53,7 +67,7 @@ static class Models
         try
         {
             if (Find(name) != null) return new { name, ok = true, already = true };
-            var url = BaseUrl + name;
+            var url = BaseUrl(name) + name;
             if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || !(u.Scheme == Uri.UriSchemeHttps || (u.Scheme == Uri.UriSchemeHttp && u.IsLoopback)))
                 throw new IOException("Models are only downloaded over https");
             Directory.CreateDirectory(Dir);

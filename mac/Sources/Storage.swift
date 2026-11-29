@@ -87,8 +87,16 @@ final class Storage {
         "u2netp.onnx": (4574861, "309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8"),
         "efficientvit-seg-b1-ade20k.onnx": (19312501, "d6013483203730a1b12c700013bd440231d6778064ffdb63b0582785e40e89a5"),
         "face_detection_yunet_2023mar.onnx": (232589, "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
-        "face_recognition_sface_2021dec.onnx": (38696353, "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79")
+        "face_recognition_sface_2021dec.onnx": (38696353, "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79"),
+        "realesr-general-x4v3.onnx": (4866396, "924ebad6532777303582d4ce7811849b88869231a3ae7093e0f21200249df8d5"),
+        "nafnet-sidd-width32-h.onnx": (58834928, "16bd968f41c22d8de75b9f1221a193ee38be1f891a80d6ae9d3cde12e20b4fd7"),
+        "ort.webgpu.min.mjs": (70742, "329cd956772397a1aedd668e911195d39afefb182f6fc14aafa4f08ac8d8f379"),
+        "ort-wasm-simd-threaded.asyncify.mjs": (53457, "59cf781530e1a16df2a291d78798e3ec1152467edaec402d6f9599d85047c302"),
+        "ort-wasm-simd-threaded.asyncify.wasm": (28747738, "ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec")
     ]
+    /// Files no build carries: always downloaded on first use, from the repository's "models" folder (see windows/Models.cs)
+    static let extraModels: Set<String> = ["nafnet-sidd-width32-h.onnx", "ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm"]
+    static let extraBase = "https://raw.githubusercontent.com/jswyhart/photos.jpeg/main/models/"
     static let modelBase = "https://raw.githubusercontent.com/jswyhart/photos.jpeg/main/src/vendor/ml/"
     var modelsURL: URL { root.appendingPathComponent("models", isDirectory: true) }
 
@@ -107,7 +115,7 @@ final class Storage {
     }
     /// Download one model from the app's repository, check its size and SHA-256, and keep it.
     func modelFetch(_ name: String) throws -> [String: Any] {
-        guard let want = Storage.models[name], let url = URL(string: Storage.modelBase + name) else { throw PJError.message("That is not a model of this app") }
+        guard let want = Storage.models[name], let url = URL(string: (Storage.extraModels.contains(name) ? Storage.extraBase : Storage.modelBase) + name) else { throw PJError.message("That is not a model of this app") }
         if modelURL(name) != nil { return ["name": name, "ok": true] }
         let data: Data
         do { data = try Data(contentsOf: url) } catch { throw PJError.message("The download failed — is this Mac online?") }

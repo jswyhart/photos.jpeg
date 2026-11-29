@@ -1247,6 +1247,11 @@
       h('label', { class: 'lbl' }, 'Zoom'), zoomSeg.el,
       h('span', { class: 'sep' }),
       h('button', { class: 'btn sm', title: 'Cycle info overlay (I)', onclick: () => viewer.cycleInfo() }, icon('circle-info')),
+      (() => {
+        const b = h('button', { class: 'btn sm', title: 'Focus peaking: mark what is sharp (F). Exact at 1:1; a rough guide when the photo is fitted to the window.', onclick: () => viewer.togglePeaking() }, icon('bullseye'));
+        viewer.events.on('peaking', (on) => b.classList.toggle('active', !!on));
+        return b;
+      })(),
       h('label', { class: 'lbl' }, 'Bg'), bgSel,
       h('span', { class: 'spacer' }),
       h('button', { class: 'btn sm', title: UI.keys('Copy settings (Ctrl+Shift+C)'), onclick: () => PJ.App.copySettings() }, icon('copy'), 'Copy…'),

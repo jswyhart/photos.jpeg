@@ -193,6 +193,12 @@
       p.flag === 1 ? h('span', { class: 'tf' }, icon('flag')) : p.flag === -1 ? h('span', { class: 'tf', style: { color: 'var(--red)' } }, icon('ban')) : null,
       p.label ? h('span', { class: `tl lbl-${p.label}` }) : null);
     t.addEventListener('mousedown', (e) => { if (e.button === 0) clickSelect(p.id, e); });
+    t.draggable = true;
+    t.addEventListener('dragstart', (e) => {
+      const ids = sel.has(p.id) ? [...sel] : [p.id];
+      e.dataTransfer.setData('application/x-pj-ids', JSON.stringify(ids));
+      e.dataTransfer.effectAllowed = 'copy';
+    });
     t.addEventListener('dblclick', () => openDevelop(p.id));
     t.addEventListener('contextmenu', (e) => { e.preventDefault(); if (!sel.has(p.id)) clickSelect(p.id, {}); photoMenu(e.clientX, e.clientY); });
     return t;
@@ -1162,6 +1168,9 @@
       { label: 'Merge to HDR (editable DNG)…', icon: 'layer-group', hidden: n < 2 || !API.writeFile, action: () => mergePhotos('hdrDng') },
       { label: 'Merge to Panorama…', icon: 'panorama', hidden: n < 2 || !API.writeFile, action: () => mergePhotos('pano') },
       { label: 'Merge to Focus Stack…', icon: 'layer-group', hidden: n < 2 || !API.writeFile, action: () => mergePhotos('stack') },
+      { label: 'Reduce Noise with AI…', icon: 'wand-magic-sparkles', hidden: !PJ.Enhance || !PJ.Enhance.available() || !API.writeFile, action: () => aiDenoise() },
+      { label: 'Find the Sharpest…', icon: 'bullseye', hidden: n < 2, action: () => findSharpest() },
+      { label: 'Make a Time-lapse Video…', icon: 'film', hidden: n < 2 || !API.openWrite || !PJ.Timelapse, action: () => PJ.Timelapse.open(targets()) },
       '-',
       { label: 'Auto Tone', icon: 'wand-magic-sparkles', key: 'Ctrl+Shift+U', action: () => autoToneSelection() },
       { label: 'Auto Color Grade', icon: 'palette', key: 'Ctrl+Shift+G', action: () => autoGradeSelection() },
@@ -1322,6 +1331,12 @@
         })())] : []),
         ...(API.listBackups ? [row('Catalog backups', 'A copy of the catalog is kept every day; restore one, or make one now.', h('button', { class: 'btn sm', onclick: () => catalogBackups() }, 'Backups…'))] : []),
         ...(API.cleanStore ? [row('Catalog clean-up', 'Remove previews, mask shapes and filled pieces that nothing in the catalog uses any more.', h('button', { class: 'btn sm', onclick: () => cleanCatalog() }, 'Clean up…'))] : []),
+        ...(PJ.Enhance && PJ.Enhance.available() ? [row('AI features run on', 'AI noise reduction and AI upscaling work on the graphics card. A laptop with two can use the fast one or the power-saving one; the processor works everywhere but takes minutes per photo.', (() => {
+          const s = h('select', null, h('option', { value: 'gpu' }, 'The fast graphics card'), h('option', { value: 'igpu' }, 'The power-saving graphics card'), h('option', { value: 'cpu' }, 'The processor'));
+          s.value = PJ.Enhance.device();
+          s.addEventListener('change', () => { Cat.setPref('ai.device', s.value); PJ.Enhance.reset(); });
+          return s;
+        })())] : []),
         row('Look for faces in new photos', 'Photos are looked through for faces as they are imported, on this computer. Turns itself on the first time you use People → Find faces.', chk('faces.auto', false)),
         h('h4', null, 'Import'),
         row('Apply lens profiles on import', 'New photos get the distortion and vignetting correction for their lens from the lens database.', chk('lens.autoProfile', false)),
@@ -1334,6 +1349,135 @@
         h('h4', null, 'Map'),
         row('Load map tiles', 'The Map view downloads tiles from OpenStreetMap.', chk('map.tiles', true)))
     });
+  }
+
+  /**
+   * AI noise reduction: the photo is developed without any edits (white balance apart), cleaned by the
+   * model, and saved as a 16-bit TIFF next to the original; that new picture joins the catalog with the
+   * original's edits on it. The original is not changed.
+   */
+  let denoiseBusy = false;
+  async function aiDenoise() {
+    const En = PJ.Enhance;
+    const list = targets().filter(p => p.kind !== 'video' && !p.missing);
+    if (!En || !En.available() || !API.writeFile) return UI.toast('AI noise reduction is not available in this version of the app', 'circle-info');
+    if (!list.length) return UI.toast('Select a photo first', 'circle-info');
+    if (denoiseBusy) return UI.toast('AI noise reduction is already running', 'circle-info');
+    const o = { amount: Cat.pref('ai.denoiseAmount', 80) };
+    const mp = list.reduce((a, p) => a + (p.width || 0) * (p.height || 0), 0) / 1e6;
+    const dev = { gpu: 'the graphics card', igpu: 'the power-saving graphics card', cpu: 'the processor (slow: minutes per photo)' }[En.device()];
+    const amount = UI.slider({ label: 'Amount', min: 10, max: 100, def: 80, value: o.amount, signed: false, onInput: (v) => { o.amount = v; } });
+    const go = await new Promise((resolve) => {
+      UI.modal({
+        title: list.length === 1 ? 'Reduce Noise with AI' : `Reduce Noise with AI — ${list.length} photos`, icon: 'wand-magic-sparkles',
+        body: h('div', { style: { maxWidth: '460px' } },
+          h('p', { class: 'muted', style: { marginTop: 0, lineHeight: 1.5 } }, 'A neural network removes the grain of high-ISO photos while keeping detail. It makes a new picture (a 16-bit TIFF next to the original, with your edits carried over); the original is not changed.'),
+          amount.el,
+          h('p', { class: 'muted small', style: { lineHeight: 1.5 } }, `Amount is how much of the cleaned picture is used: lower keeps a little grain and looks more natural. ${mp ? `About ${Math.round(mp)} megapixels to work through, on ${dev} — ` : `Runs on ${dev} — `}change that under Preferences → AI features. Highlights that the original still holds beyond white are not in the new picture, so set the exposure first if the photo is far off.`)),
+        buttons: [{ label: 'Cancel', onClick: () => resolve(false) }, { label: 'Reduce noise', primary: true, icon: 'wand-magic-sparkles', onClick: () => resolve(true) }],
+        onClose: () => resolve(false)
+      });
+    });
+    if (!go) return;
+    Cat.setPref('ai.denoiseAmount', o.amount);
+    if (!(await En.ensure('denoise'))) return;
+    denoiseBusy = true;
+    const signal = { cancelled: false };
+    const bar = h('i', { style: { width: '0%' } }), text = h('div', { class: 'muted' }, 'Preparing…');
+    const m = UI.modal({
+      title: 'Reducing noise', icon: 'wand-magic-sparkles', sticky: true,
+      body: h('div', { style: { minWidth: '340px' } }, text, h('div', { class: 'progress', style: { marginTop: '8px' } }, bar)),
+      buttons: [{ label: 'Cancel', onClick: () => { signal.cancelled = true; text.textContent = 'Stopping…'; return false; } }]
+    });
+    const made = [], failed = [];
+    let info = '';
+    try {
+      for (let i = 0; i < list.length; i++) {
+        if (signal.cancelled) break;
+        const p = list[i], lead = list.length > 1 ? `${i + 1} / ${list.length} — ` : '';
+        const prog = (f, t) => { const all = (i + f) / list.length; bar.style.width = Math.round(all * 100) + '%'; if (!signal.cancelled) text.textContent = lead + t; UI.activity('AI noise reduction: ' + lead + t, all); };
+        try {
+          prog(0.02, 'developing ' + Cat.displayName(p));
+          // the picture as the camera gave it: no edits, the photo's white balance
+          const base = P.defaultSettings(), cur = p.settings;
+          base.wbMode = cur.wbMode; base.temp = cur.temp; base.tint = cur.tint; if (cur.lf) base.lf = P.clone(cur.lf);
+          const res = await E.renderFull(p, base, null, { out16: true, cpu: true });
+          if (!res) throw new Error('the photo could not be developed');
+          let img;
+          if (res.data16) img = { width: res.width, height: res.height, data: res.data16, channels: 3, max: 65535 };
+          else img = { width: res.width, height: res.height, data: res.data, channels: 4, max: 255 };
+          const t0 = performance.now();
+          const out = await En.run('denoise', img, { amount: o.amount / 100, signal, onProgress: (f, t, s) => { const left = f > 0.05 ? (performance.now() - t0) * (1 - f) / f / 1000 : 0; prog(0.1 + 0.8 * f, `cleaning, tile ${t}${left > 3 ? ` · about ${left > 90 ? Math.round(left / 60) + ' min' : Math.round(left) + ' s'} left` : ''}`); info = s.backend === 'webgpu' ? (s.adapter || 'graphics card') : 'processor'; } });
+          E.dropFull();
+          if (!out) break;                                   // cancelled
+          prog(0.92, 'writing the file');
+          let data16 = out.data;
+          if (out.max !== 65535) { data16 = new Uint16Array(out.width * out.height * 3); for (let q = 0, k = 0; q < out.data.length; q += 4, k += 3) { data16[k] = out.data[q] * 257; data16[k + 1] = out.data[q + 1] * 257; data16[k + 2] = out.data[q + 2] * 257; } }
+          const bytes = PJ.Exporter.encodeTiffRich({ width: out.width, height: out.height, data16 }, PJ.ICC ? PJ.ICC.profile(res.space || 'srgb') : null);
+          const stem = p.name.replace(/\.[^.]+$/, '');
+          const written = await API.writeFile(API.joinPath(API.dirname(p.path), `${stem}-Denoised.tif`), bytes, 'unique');
+          const path = (written && written.path) || written;
+          if (typeof path !== 'string') throw new Error('the file could not be written next to the original');
+          const r = await API.scanPaths([path]);
+          const added = await importDescs(Array.isArray(r) ? r : (r && r.files) || [], true);
+          const np = added[0];
+          if (np) {
+            // the original's edits, on the cleaned picture: its white balance is already in the pixels, and its grain is gone
+            const s = P.clone(cur);
+            s.wbMode = 'asShot'; s.temp = 0; s.tint = 0; s.detail.nrLuma = 0; s.detail.nrColor = 0; if (s.lf) s.lf = P.defaultSettings().lf;
+            if (JSON.stringify(P.normalizeSettings(s)) !== JSON.stringify(P.normalizeSettings(P.defaultSettings()))) Cat.setSettings(np, s, 'Edits of ' + p.name);
+            // the TIFF itself carries no camera data: the catalog keeps the original's (camera, lens, exposure, place)
+            np.exif = Object.assign({}, P.clone(p.exif || {}), { orientation: 1 }); np.exifLoaded = true;
+            if (p.gps) np.gps = P.clone(p.gps);
+            Cat.setMeta([np], { rating: p.rating || 0, label: p.label || '', keywords: (p.keywords || []).slice(), captureTime: p.captureTime || np.captureTime });
+            E.queueThumb(np);
+            made.push(np);
+          }
+        } catch (e) { console.error('AI noise reduction', p.name, e); failed.push(`${Cat.displayName(p)}: ${e && e.message || e}`); }
+      }
+    } finally {
+      denoiseBusy = false; UI.activity(''); m.close(); En.release();
+    }
+    refresh();
+    if (made.length) { selectIds([made[made.length - 1].id]); UI.toast(`Noise reduced in ${made.length} photo${made.length === 1 ? '' : 's'}${info ? ' on ' + info : ''}${signal.cancelled ? ' — the rest was cancelled' : ''}`, 'wand-magic-sparkles'); }
+    else if (signal.cancelled) UI.toast('AI noise reduction cancelled — nothing was kept', 'circle-info');
+    if (failed.length) UI.modal({ title: 'AI noise reduction', icon: 'triangle-exclamation', body: h('div', null, h('p', null, `${failed.length} photo${failed.length === 1 ? '' : 's'} could not be done:`), h('ul', { style: { color: 'var(--text-2)', paddingLeft: '18px' } }, failed.map(f => h('li', null, f)))) });
+    return made;
+  }
+
+  /** Rank the selected photos by sharpness (a burst, a focus bracket) and show which is the sharpest. */
+  async function findSharpest() {
+    const list = targets().filter(p => p.kind !== 'video' && !p.missing);
+    if (list.length < 2) return UI.toast('Select the shots to compare first (two or more)', 'circle-info');
+    let done = 0, failed = 0;
+    for (const p of list) {
+      UI.activity(`Measuring sharpness… ${done + 1}/${list.length}`, done / list.length);
+      try { if (await E.measureSharpness(p) == null) failed++; } catch (e) { console.warn('sharpness', p.name, e); failed++; }
+      done++;
+    }
+    UI.activity('');
+    const ranked = list.filter(p => p.sharp != null).sort((a, b) => b.sharp - a.sharp);
+    if (ranked.length < 2) return UI.toast('These photos could not be measured', 'triangle-exclamation');
+    const best = ranked[0], top = best.sharp || 1;
+    const rows = ranked.slice(0, 40).map((p, i) => {
+      const src = p.thumbV || !API.hasThumbStore ? API.thumbUrl(p.id, p.thumbV) : '';
+      const row = h('div', { class: 'sharp-row' + (i === 0 ? ' best' : ''), title: 'Click to show this photo' },
+        src ? h('img', { src, draggable: 'false' }) : h('span', { class: 'ph' }, icon('image')),
+        h('div', { class: 'sr-n' }, h('div', null, Cat.displayName(p)), h('div', { class: 'sr-bar' }, h('i', { style: { width: Math.round(p.sharp / top * 100) + '%' } }))),
+        h('b', null, String(p.sharp)));
+      row.addEventListener('click', () => { m.close(); selectIds([p.id]); });
+      return row;
+    });
+    const m = UI.modal({
+      title: `Sharpest of ${ranked.length}`, icon: 'bullseye',
+      body: h('div', null,
+        h('p', { class: 'muted', style: { marginTop: 0 } }, 'The score looks at the sharpest parts of each photo. It compares shots of one scene; a different scene scores differently however sharp it is.' + (failed ? ` ${failed} could not be measured.` : '')),
+        h('div', { class: 'sharp-list' }, rows), ranked.length > 40 ? h('div', { class: 'muted small' }, `and ${ranked.length - 40} more`) : null),
+      buttons: [{ label: 'Close' },
+        { label: 'Flag the sharpest as a pick', icon: 'flag', onClick: () => { Cat.setMeta([best], { flag: 1 }); refresh(); } },
+        { label: 'Select the sharpest', primary: true, onClick: () => selectIds([best.id]) }]
+    });
+    refresh();
   }
 
   /* ---------------- keyboard ---------------- */
@@ -1425,6 +1569,7 @@
     if (kl === 'w') return viewer.setTool('wb');
     if (kl === 'j') return develop.toggleClip('both');
     if (kl === 'i') return viewer.cycleInfo();
+    if (kl === 'f') return viewer.togglePeaking();
     if (kl === 'z') return viewer.setZoom(viewer.st.zoom === 'fit' ? 1 : 'fit');
     // (with Alt, by key position: on a Mac, Option+Y types "¥")
     if (kl === 'y' || (e.altKey && e.code === 'KeyY')) {
@@ -1474,6 +1619,8 @@
     compare: compareView, stack: stackSelection, unstack: unstackSelection, autoStack, cleanCatalog,
     catalogBackups, batchRename,
     mergeHdr: () => mergePhotos('hdr'), mergeHdrDng: () => mergePhotos('hdrDng'), mergePano: () => mergePhotos('pano'), mergeStack: () => mergePhotos('stack'),
+    timelapse: () => PJ.Timelapse.open(targets()), findSharpest, aiDenoise,
+    peaking: () => { setModule('develop'); viewer.togglePeaking(); },
     toggleFaces: async () => {
       if (!PJ.Faces) return;
       const on = viewer.st.showFaces = !viewer.st.showFaces, p = activePhoto();
@@ -1520,7 +1667,7 @@
     openDevelop, photoMenu, selectIds, setRating, setFlag, setLabel, rotate, flip, removePhotos, copySettings, pasteSettings, syncSettings,
     refreshPhotos, refreshView, autoGradeSelection, gradeLookMenu, xmpRead, xmpWrite, preferences,
     applyPresetToSelection, autoToneSelection, resetSelection, slideshow, setModule, runCommand, back, toggleDrawer,
-    compareView, printSheet, storeKeys, cleanCatalog, mergePhotos, exportSelected: () => PJ.Exporter.openDialog(targets())
+    compareView, printSheet, storeKeys, cleanCatalog, mergePhotos, aiDenoise, findSharpest, exportSelected: () => PJ.Exporter.openDialog(targets())
   });
 
   async function boot() {

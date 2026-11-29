@@ -282,7 +282,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             } cancelled: { reply([], nil) }
 
         case "openTextFiles":
-            let exts = (a["exts"] as? [String] ?? []).filter { ["cube", "xmp", "json", "pjpreset", "txt"].contains($0) }
+            let exts = (a["exts"] as? [String] ?? []).filter { ["cube", "xmp", "json", "pjpreset", "txt", "gpx"].contains($0) }
             let panel = NSOpenPanel()
             panel.title = a["title"] as? String ?? "Open"
             panel.allowsMultipleSelection = true

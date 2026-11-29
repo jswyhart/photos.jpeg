@@ -667,6 +667,8 @@
       if (!res) return;
       // Perceptual hash of the unedited picture, for the duplicate finder
       if (src && src.draft && (!photo.dhash || photo.dhashV !== photo.size)) { photo.dhash = dhash(src.draft); photo.dhashV = photo.size; }
+      // how sharp the unedited picture is, for sorting a burst and "Find the Sharpest"
+      if (src && photo.kind !== 'video' && (src.proxy || src.draft) && (photo.sharp == null || photo.sharpV !== photo.size)) { photo.sharp = sharpness(src.proxy || src.draft); photo.sharpV = photo.size; }
       const small = Dec.resizePixels({ data: res.data, width: res.width, height: res.height }, THUMB_EDGE);
       const t = Dec.makeCanvas(small.width, small.height);
       t.getContext('2d').putImageData(new ImageData(P.isShared(small.data) ? small.data.slice() : small.data, small.width, small.height), 0, 0);
@@ -719,6 +721,49 @@
       hex += byte.toString(16).padStart(2, '0');
     }
     return hex;
+  }
+
+  /**
+   * How sharp a picture is where it is sharpest: 0…100. Fine detail (the second difference of the
+   * brightness, after 2×2 averaging against sensor noise) is averaged per block; the score comes from
+   * the sharpest twentieth of the blocks, so a small subject in front of a soft background counts for
+   * what it is. It is for comparing shots of one scene (a burst, a focus bracket) — not a measure that
+   * holds between different pictures: a detailed subject scores higher than a plain one.
+   * px: { width, height, data: RGBA 8-bit }.
+   */
+  function sharpness(px) {
+    const W = px.width, H = px.height, d = px.data, w = W >> 1, hgt = H >> 1;
+    if (w < 60 || hgt < 60) return 0;
+    const Y = new Float32Array(w * hgt);
+    for (let y = 0; y < hgt; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * 2 * W + x * 2) * 4, j = i + W * 4;
+        Y[y * w + x] = ((d[i] + d[i + 4] + d[j] + d[j + 4]) * 0.299 + (d[i + 1] + d[i + 5] + d[j + 1] + d[j + 5]) * 0.587 + (d[i + 2] + d[i + 6] + d[j + 2] + d[j + 6]) * 0.114) / 4;
+      }
+    }
+    const B = 24, bw = Math.floor((w - 2) / B), bh = Math.floor((hgt - 2) / B), e = new Float32Array(bw * bh);
+    for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
+      let sum = 0;
+      for (let y = 1 + by * B, y1 = y + B; y < y1; y++) for (let x = 1 + bx * B, x1 = x + B; x < x1; x++) {
+        const k = y * w + x;
+        sum += Math.abs(4 * Y[k] - Y[k - 1] - Y[k + 1] - Y[k - w] - Y[k + w]);
+      }
+      e[by * bw + bx] = sum / (B * B);
+    }
+    const top = Array.from(e).sort((a, b) => b - a).slice(0, Math.max(1, Math.round(e.length * 0.05)));
+    const m = top.reduce((a, b) => a + b, 0) / top.length;
+    return Math.round(Math.min(100, 100 * Math.sqrt(m / 60)) * 10) / 10;
+  }
+  /** Measure (or re-use) a photo's sharpness score; stored on the photo as .sharp. Null for videos and unreadable files. */
+  async function measureSharpness(photo) {
+    if (photo.kind === 'video') return null;
+    if (photo.sharp != null && photo.sharpV === photo.size) return photo.sharp;
+    const src = await ensureSource(photo, 'any', { prefetch: true });
+    const px = src && (src.proxy || src.draft);
+    if (!px) return null;
+    photo.sharp = sharpness(px); photo.sharpV = photo.size;
+    Cat.scheduleSave();
+    return photo.sharp;
   }
 
   /* ---------------- Analysis ---------------- */
@@ -927,6 +972,6 @@
 
   global.PJ.Engine = {
     P3_CANVAS, PROXY_EDGE, DRAFT_EDGE, pool, ensureSource, cachedSource, needsDevelop, prefetch, ensureFull, render, toCanvas,
-    queueThumb, thumbStatus: () => ({ active: thumbActive, queued: thumbQueue.size }), thumbEvents, autoTone, autoGrade, autoWB, sampleAt, sourcePoint, renderFull, renderGPUFull, renderGPU, renderGPUTile, dropGpuFull, gpuReady, dhash, gpuInfo: () => ({ on: !!gpu && !gpuOff, off: gpuOff, full: !!gpuF && !gpuFOff, fullOff: gpuFOff }), dropFull, seedFor, invalidate
+    queueThumb, thumbStatus: () => ({ active: thumbActive, queued: thumbQueue.size }), thumbEvents, autoTone, autoGrade, autoWB, sampleAt, sourcePoint, sharpness, measureSharpness, renderFull, renderGPUFull, renderGPU, renderGPUTile, dropGpuFull, gpuReady, dhash, gpuInfo: () => ({ on: !!gpu && !gpuOff, off: gpuOff, full: !!gpuF && !gpuFOff, fullOff: gpuFOff }), dropFull, seedFor, invalidate
   };
 })(window);

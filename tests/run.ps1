@@ -56,6 +56,11 @@ if ($ff) {
 $raw = Join-Path $PSScriptRoot 'fixtures\raw'
 if (Test-Path $raw) { New-Item -ItemType Directory (Join-Path $media 'raw') -Force | Out-Null; Get-ChildItem $raw -File | Select-Object -First 4 | Copy-Item -Destination (Join-Path $media 'raw') }
 
+# The files AI noise reduction downloads on first use (the repository's models folder) are put where a
+# download would have left them, so those tests run without the network.
+$models = Join-Path $root 'models'
+if (Test-Path $models) { New-Item -ItemType Directory (Join-Path $data 'models') -Force | Out-Null; Get-ChildItem $models -File | Where-Object { $_.Extension -notin '.txt', '.md' } | Copy-Item -Destination (Join-Path $data 'models') }
+
 # ---- the app, on the scratch catalog only ----
 function Start-App {
     $env:PJ_DATA_DIR = $data

@@ -810,6 +810,135 @@ test('the map: "Show in grid" narrows the grid, and says why it is empty; a mask
   assert(r.emptyNote && !r.note && r.narrowed === 2 && r.mode === 'grid' && r.cleared === r.n0 && r.fresh === true && r.used === false, JSON.stringify(r));
 });
 
+test('export: the location can be left out of the camera data; a logo is laid over the picture', async () => {
+  const r = await page(async (dir) => {
+    const A = PJ.API, X = PJ.Exporter, Cat = PJ.Catalog, D = PJ.Decode, p = Cat.state.photos.find(x => x.name === 'gradient.jpg'), out = {};
+    const exp = async (o) => (await X.exportPhotos([p], Object.assign({}, X.DEFAULTS, { dest: 'choose', folder: dir, reveal: false, conflict: 'overwrite', resize: 'long', long: 800 }, o)))[0];
+    const had = p.gps; p.gps = { lat: 48.5, lon: -122.25 };
+    try {
+      for (const md of ['all', 'nogps', 'none']) {
+        const e = await exp({ metadata: md, template: 'gps-' + md });
+        const ex = D.parseExif(await A.readFile(e.path)) || {};
+        out[md] = e.ok ? (ex.gps ? ex.gps.lat : null) : 'failed: ' + e.error;
+      }
+    } finally { if (had) p.gps = had; else delete p.gps; }
+    const logo = Cat.state.photos.find(x => x !== p && x.kind !== 'video' && /\.(jpe?g|png)$/i.test(x.name));
+    const corner = async (path) => { const bm = await createImageBitmap(new Blob([await A.readFile(path)])); const c = new OffscreenCanvas(bm.width, bm.height), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bm, 0, 0); return g.getImageData(bm.width - 120, bm.height - 80, 80, 40).data; };
+    const plain = await exp({ template: 'wm-plain' }), marked = await exp({ template: 'wm-logo', wm: true, wmKind: 'image', wmImage: logo.path, wmLogoSize: 30, wmOpacity: 100 });
+    const gone = await exp({ template: 'wm-gone', wm: true, wmKind: 'image', wmImage: A.joinPath(dir, 'no-such-logo.png') });
+    const a = await corner(plain.path), b = await corner(marked.path); let diff = 0; for (let i = 0; i < a.length; i++) diff += Math.abs(a[i] - b[i]);
+    out.logoDiff = diff / a.length; out.goneOk = gone.ok; out.goneWarn = (gone.warnings || []).join(' ');
+    return out;
+  }, outDir);
+  near(r.all, 48.5, 1e-3, 'location in a full export');
+  assert(r.nogps === null && r.none === null, 'the location must be left out: ' + JSON.stringify(r));
+  assert(r.logoDiff > 2, 'the logo was not drawn: ' + JSON.stringify(r));
+  assert(r.goneOk && /logo could not be read/.test(r.goneWarn), 'a missing logo must be reported, not fail the export: ' + JSON.stringify(r));
+});
+
+test('the map: photos are placed by hand and from a GPX track log; a change of place can be undone', async () => {
+  const r = await page(async () => {
+    const App = PJ.App, Cat = PJ.Catalog, M = PJ.MapView, w = (ms) => new Promise(r => setTimeout(r, ms));
+    const gpx = '<gpx><trk><trkseg><trkpt lat="47.60" lon="-122.30"><ele>5</ele><time>2024-05-01T10:00:00Z</time></trkpt><trkpt lat="47.70" lon="-122.20"><time>2024-05-01T10:10:00Z</time></trkpt><trkpt lat="1" lon="2"></trkpt></trkseg></trk></gpx>';
+    const pts = M.parseGpx(gpx);
+    // a camera set to UTC−7: 03:05 local is 10:05 UTC, half-way along the track; 09:00 local is hours off it
+    const shots = [{ captureTime: '2024-05-01T03:05:00', exif: {} }, { captureTime: '2024-05-01T09:00:00', exif: {} }, { captureTime: '2024-05-01T03:02:00', exif: { gps: { lat: 10, lon: 10 } } }];
+    const m = M.matchTrack(shots, pts, -420, 10, true), all = M.matchTrack(shots, pts, -420, 10, false);
+    App.runCommand('library'); App.library.setSource('all'); App.setModule('map'); App.refresh(); await w(200);
+    const p = Cat.state.photos.find(x => x.kind !== 'video'), had = p.gps, camera = p.exif && p.exif.gps;
+    App.library.map.setPlace([p], { lat: 47.62, lon: -122.35 });
+    const placed = Cat.gpsOf(p);
+    App.library.map.setPlace([p], null);
+    const off = Cat.gpsOf(p);
+    const undo = document.querySelector('.map-tools button[title^="Undo"]'); undo.click(); const back = Cat.gpsOf(p); undo.click(); undo.click();
+    const restored = JSON.stringify(p.gps || null) === JSON.stringify(had || null);
+    App.runCommand('library');
+    return { pts: pts.length, matched: m.length, lat: m[0] && m[0].lat, lon: m[0] && m[0].lon, all: all.length, placed, off, back, restored, camera: !!camera };
+  });
+  assert(r.pts === 2 && r.matched === 1 && r.all === 2, 'track matching: ' + JSON.stringify(r));
+  near(r.lat, 47.65, 1e-6, 'latitude between two track points'); near(r.lon, -122.25, 1e-6, 'longitude between two track points');
+  assert(r.placed && r.placed.lat === 47.62 && r.off === null && r.back && r.back.lat === 47.62 && r.restored, 'placing and undoing: ' + JSON.stringify(r));
+});
+
+test('time-lapse: photos become a video of the right size and length', async () => {
+  const r = await page(async (dir) => {
+    const Cat = PJ.Catalog, T = PJ.Timelapse;
+    if (!PJ.VExport.hasWebCodecs()) return { skipped: true };
+    const ps = Cat.state.photos.filter(p => p.kind !== 'video').slice(0, 3);
+    const made = await T.make(ps, Object.assign({}, T.DEFAULTS, { folder: dir, size: '720', hold: 2, fps: 24, shape: '16:9' }), null, { cancelled: false });
+    const m = await PJ.MP4.demux(await PJ.Video.reader(made.path));
+    const stopped = await T.make(ps, Object.assign({}, T.DEFAULTS, { folder: dir, size: '720' }), null, { cancelled: true });
+    return { n: ps.length, frames: m.video.frameCount, w: m.video.width, h: m.video.height, codec: m.video.codec, seconds: made.seconds, stopped: stopped === null, size: T.frameSize({ size: '1080', shape: '9:16' }, ps[0]) };
+  }, outDir);
+  if (r.skipped) return 'skipped (no video encoder)';
+  assert(r.frames === r.n * 2 && r.w === 1280 && r.h === 720 && r.stopped, JSON.stringify(r));
+  assert(r.size[0] === 1080 && r.size[1] === 1920, 'an upright frame: ' + JSON.stringify(r.size));
+  return `${r.n} photos → ${r.frames} frames, ${r.w} × ${r.h}, ${r.codec.slice(0, 4)}`;
+});
+
+test('culling: a blurred copy of a photo scores as less sharp; focus peaking marks edges and nothing when off', async () => {
+  const r = await page(async () => {
+    const App = PJ.App, V = App.viewer, Cat = PJ.Catalog, E = PJ.Engine, w = (ms) => new Promise(r => setTimeout(r, ms));
+    const ps = Cat.state.photos.filter(p => p.kind !== 'video');
+    for (const p of ps) { delete p.sharp; await E.measureSharpness(p); }
+    const best = ps.slice().sort((a, b) => b.sharp - a.sharp)[0];
+    const px = (await E.ensureSource(best, 'any')).proxy, d = px.data, W = px.width, soft = new Uint8ClampedArray(d.length);
+    for (let i = 0; i < d.length; i++) { const x = (i >> 2) % W; soft[i] = x > 3 && x < W - 4 && i > W * 16 && i < d.length - W * 16 ? (d[i - 12] + d[i - 8] + d[i - 4] + d[i] + d[i + 4] + d[i + 8] + d[i + 12] + d[i - W * 4] + d[i + W * 4] + d[i - W * 8] + d[i + W * 8]) / 11 : d[i]; }
+    const sharp = E.sharpness(px), blurred = E.sharpness({ width: px.width, height: px.height, data: soft });
+    App.setModule('develop'); App.selectIds([best.id]);
+    for (let i = 0; i < 300; i++) { await w(50); const a = V.st.after; if (V.st.photo === best && a && a.level === 'proxy' && !V.st.busy) break; }
+    const pk = document.querySelectorAll('#viewer canvas')[1];
+    const marks = () => { const c = pk.getContext('2d').getImageData(0, 0, pk.width, pk.height).data; let n = 0; for (let i = 3; i < c.length; i += 4) if (c[i]) n++; return n; };
+    V.togglePeaking(true); await w(150); const on = marks();
+    V.togglePeaking(false); await w(100); const off = marks();
+    App.runCommand('library');
+    return { name: best.name, sharp, blurred, on, off, scored: ps.filter(p => p.sharp != null).length, n: ps.length };
+  });
+  assert(r.scored === r.n && r.sharp > 0 && r.blurred < r.sharp * 0.9, 'sharpness: ' + JSON.stringify(r));
+  assert(r.on > 50 && r.off === 0, 'focus peaking: ' + JSON.stringify(r));
+  return `${r.name}: ${r.sharp} sharp, ${r.blurred} blurred; ${r.on} pixels marked`;
+});
+
+test('AI noise reduction and AI upscaling: the models run here, tile by tile, in 8 and 16 bits', async () => {
+  const r = await page(async () => {
+    const En = PJ.Enhance;
+    if (!En || !En.available()) return { skipped: 'not offered on this platform' };
+    if ((await En.missing('denoise')).length || (await En.missing('upscale')).length) return { skipped: 'the model files are not installed' };
+    // a soft colour ramp with a hard edge, and the same with grain on it (the tiles are made small enough to need several)
+    const W = 176, H = 144, n = W * H, clean = new Uint8ClampedArray(n * 4), noisy = new Uint8ClampedArray(n * 4);
+    let seed = 7; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const q = (y * W + x) * 4, edge = x > W * 0.6 ? 60 : 0;
+      const c = [70 + x * 0.5 + edge, 90 + y * 0.4, 150 - x * 0.3];
+      for (let k = 0; k < 3; k++) { clean[q + k] = c[k]; noisy[q + k] = c[k] + (rnd() + rnd() + rnd() - 1.5) * 44; }
+      clean[q + 3] = noisy[q + 3] = 255;
+    }
+    const rms = (a) => { let s = 0; for (let i = 0; i < a.length; i += 4) for (let k = 0; k < 3; k++) { const d = a[i + k] - clean[i + k]; s += d * d; } return Math.sqrt(s / (n * 3)); };
+    const K = En.KINDS.denoise, tile = K.tile; K.tile = 96;
+    let full, half, deep, up;
+    try {
+      full = await En.run('denoise', { width: W, height: H, data: noisy, channels: 4, max: 255 }, {});
+      half = await En.run('denoise', { width: W, height: H, data: noisy, channels: 4, max: 255 }, { amount: 0.5 });
+      const d16 = new Uint16Array(n * 3); for (let i = 0, k = 0; i < n * 4; i += 4, k += 3) { d16[k] = noisy[i] * 257; d16[k + 1] = noisy[i + 1] * 257; d16[k + 2] = noisy[i + 2] * 257; }
+      deep = await En.run('denoise', { width: W, height: H, data: d16, channels: 3, max: 65535 }, {});
+    } finally { K.tile = tile; }
+    up = await En.run('upscale', { width: W, height: H, data: clean, channels: 4, max: 255 }, { out: 2 });
+    const stopped = await En.run('upscale', { width: W, height: H, data: clean, channels: 4, max: 255 }, { out: 2, signal: { cancelled: true } });
+    let deepDiff = 0; for (let i = 0, k = 0; i < n * 4; i += 4, k += 3) deepDiff = Math.max(deepDiff, Math.abs(deep.data[k] / 257 - full.data[i]));
+    // the middle of the enlarged picture must still be the picture: its mean colour against the original's
+    let mu = 0, mo = 0; for (let i = 0; i < up.data.length; i += 4) mu += up.data[i]; for (let i = 0; i < clean.length; i += 4) mo += clean[i];
+    En.release();
+    return { before: rms(noisy), after: rms(full.data), halfway: rms(half.data), backend: full.backend, adapter: full.adapter, deep: deep.data instanceof Uint16Array && deep.data.length === n * 3, deepDiff,
+      up: [up.width, up.height], upMean: Math.abs(mu / (up.data.length / 4) - mo / n), stopped: stopped === null, ms: Math.round(full.ms) };
+  });
+  if (r.skipped) return 'skipped (' + r.skipped + ')';
+  assert(r.after < r.before * 0.5, 'the grain must be more than halved: ' + JSON.stringify(r));
+  assert(r.halfway > r.after && r.halfway < r.before, 'Amount 50% must lie between the two: ' + JSON.stringify(r));
+  assert(r.deep && r.deepDiff < 3, '16-bit input must give the same picture in 16 bits: ' + JSON.stringify(r));
+  assert(r.up[0] === 352 && r.up[1] === 288 && r.upMean < 4 && r.stopped, 'upscaling: ' + JSON.stringify(r));
+  return `grain ${r.before.toFixed(1)} → ${r.after.toFixed(1)} levels on ${r.backend === 'webgpu' ? (r.adapter || 'the graphics card') : 'the processor'}; enlarged to ${r.up[0]} × ${r.up[1]}`;
+});
+
 test('stacks collapse and reopen', async () => {
   const r = await page(async () => {
     const App = PJ.App, Cat = PJ.Catalog, w = (ms) => new Promise(r => setTimeout(r, ms));

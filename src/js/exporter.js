@@ -14,7 +14,8 @@
     resize: 'none', long: 2048, short: 1080, width: 1920, height: 1080, mp: 12, percent: 50, dontEnlarge: true,
     sharpen: 'none',
     metadata: 'all',
-    wm: false, wmText: '© ', wmSize: 3, wmOpacity: 60, wmPos: 'br', wmColor: '#ffffff',
+    wm: false, wmKind: 'text', wmText: '© ', wmSize: 3, wmOpacity: 60, wmPos: 'br', wmColor: '#ffffff',
+    wmImage: '', wmLogoSize: 15,     // a logo: the path of an image file, and its width in % of the short edge
     conflict: 'unique',
     reveal: true,
     // video
@@ -105,8 +106,8 @@
    * their own to copy (RAW files, TIFF, PNG): camera, lens, exposure, capture time, author, GPS.
    * Returns null when there is nothing worth writing.
    */
-  function buildExifApp1(photo) {
-    const e = photo.exif || {};
+  function buildExifApp1(photo, noGps) {
+    const e = photo.exif || {}, where = noGps ? null : Cat.gpsOf(photo);
     const ascii = (s) => { const t = String(s).replace(/[^\x20-\x7e]/g, '?'); const a = new Uint8Array(t.length + 1); for (let i = 0; i < t.length; i++) a[i] = t.charCodeAt(i); return a; };
     const u16 = (...v) => { const a = new Uint8Array(v.length * 2), d = new DataView(a.buffer); v.forEach((x, i) => d.setUint16(i * 2, x, true)); return a; };
     const u32 = (...v) => { const a = new Uint8Array(v.length * 4), d = new DataView(a.buffer); v.forEach((x, i) => d.setUint32(i * 4, x >>> 0, true)); return a; };
@@ -143,13 +144,13 @@
     if (e.focalLength > 0) exif.push(T(0x920a, 5, rat(e.focalLength)));
     if (e.focalLength35 > 0) exif.push(T(0xa405, 3, u16(Math.round(e.focalLength35))));
     if (e.lens) exif.push(T(0xa434, 2, ascii(e.lens)));
-    if (e.gps && isFinite(e.gps.lat) && isFinite(e.gps.lon)) {
+    if (where) {
       const dms = (v) => { const a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60), s = Math.round(((a - d) * 60 - m) * 60 * 1000) / 1000; return rat(d, m, s); };
       gps.push(T(0, 1, Uint8Array.from([2, 3, 0, 0])));
-      gps.push(T(1, 2, ascii(e.gps.lat < 0 ? 'S' : 'N')));
-      gps.push(T(2, 5, dms(e.gps.lat)));
-      gps.push(T(3, 2, ascii(e.gps.lon < 0 ? 'W' : 'E')));
-      gps.push(T(4, 5, dms(e.gps.lon)));
+      gps.push(T(1, 2, ascii(where.lat < 0 ? 'S' : 'N')));
+      gps.push(T(2, 5, dms(where.lat)));
+      gps.push(T(3, 2, ascii(where.lon < 0 ? 'W' : 'E')));
+      gps.push(T(4, 5, dms(where.lon)));
     }
     if (ifd0.length <= 2 && exif.length <= 1 && !gps.length) return null;   // only orientation + software + version: nothing to tell
     ifd0.push(T(0x8769, 4, u32(0)));                       // Exif IFD pointer, filled in below
@@ -211,6 +212,7 @@
       case 'wh': s = Math.min(o.width / w, o.height / hgt); break;
       case 'mp': s = Math.sqrt((o.mp * 1e6) / (w * hgt)); break;
       case 'percent': s = o.percent / 100; break;
+      case 'ai2x': return [w * 2, hgt * 2];          // enlarged by the upscaling model (js/enhance.js)
       default: s = 1;
     }
     if (o.dontEnlarge) s = Math.min(1, s);
@@ -245,9 +247,33 @@
     }
     ctx.putImageData(img, 0, 0);
   }
-  function watermark(canvas, o) {
-    if (!o.wm || !o.wmText) return;
+  /** Is there a watermark to draw? A logo needs its file, text needs its words. */
+  const hasWm = (o) => !!o.wm && (o.wmKind === 'image' ? !!o.wmImage : !!o.wmText);
+  const logos = new Map();      // path → Promise<ImageBitmap | null>
+  function loadLogo(path) {
+    if (!logos.has(path)) logos.set(path, (async () => {
+      try { return await createImageBitmap(new Blob([await API.readFile(path)])); }
+      catch (e) { console.warn('watermark logo', path, e); setTimeout(() => logos.delete(path), 3000); return null; }
+    })());
+    return logos.get(path);
+  }
+  /** Draw the watermark. logo: the loaded picture when the watermark is one (null: nothing is drawn). */
+  function watermark(canvas, o, logo) {
+    if (!hasWm(o)) return;
     const ctx = canvas.getContext('2d');
+    if (o.wmKind === 'image') {
+      if (!logo) return;
+      const short = Math.min(canvas.width, canvas.height);
+      const w = Math.max(4, Math.min(canvas.width, Math.round(short * (o.wmLogoSize || 15) / 100)));
+      const hgt = Math.max(1, Math.round(w * logo.height / logo.width)), pad = Math.round(short * 0.025);
+      const [vy, hx] = o.wmPos.length === 2 ? o.wmPos.split('') : ['c', 'c'];
+      const x = hx === 'l' ? pad : hx === 'r' ? canvas.width - pad - w : (canvas.width - w) / 2;
+      const y = vy === 't' ? pad : vy === 'b' ? canvas.height - pad - hgt : (canvas.height - hgt) / 2;
+      ctx.save(); ctx.globalAlpha = o.wmOpacity / 100; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(logo, Math.round(x), Math.round(y), w, hgt);
+      ctx.restore();
+      return;
+    }
     const size = Math.max(8, Math.round(Math.min(canvas.width, canvas.height) * o.wmSize / 100));
     const pad = Math.round(size * 0.8);
     ctx.save();
@@ -342,7 +368,7 @@
     if (o.format === 'jxl') {
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       let jxl = await encodeJxl(ctx.getImageData(0, 0, canvas.width, canvas.height), Math.max(1, Math.min(100, Math.round(o.quality))));
-      if (o.metadata === 'all') { const app1 = buildExifApp1(photo); if (app1) jxl = jxlWithExif(jxl, app1); }
+      if (o.metadata !== 'none') { const app1 = buildExifApp1(photo, o.metadata === 'nogps'); if (app1) jxl = jxlWithExif(jxl, app1); }
       return jxl;
     }
     if (o.format === 'avif') {
@@ -354,10 +380,13 @@
     const blob = canvas.convertToBlob ? await canvas.convertToBlob({ type, quality: o.quality / 100 }) : await new Promise(r => canvas.toBlob(r, type, o.quality / 100));
     if (!blob || (blob.type && blob.type !== type)) throw new Error(`${o.format.toUpperCase()} encoding isn't supported on this platform — choose JPEG, PNG or TIFF`);
     let bytes = new Uint8Array(await blob.arrayBuffer());
-    if (o.format === 'jpeg' && o.metadata === 'all') {
+    if (o.format === 'jpeg' && o.metadata !== 'none') {
       const src = E.cachedSource(photo);
-      if (src && src.jpegHeader) bytes = insertApp1(bytes, patchOrientation(src.jpegHeader));
-      else { const app1 = buildExifApp1(photo); if (app1) bytes = insertApp1(bytes, app1); }
+      // The camera's own block is copied whole only when it says what the catalog says about the place.
+      // Without the location, or with a place given on the map, the block is written afresh from the
+      // catalog: nothing of the original (maker notes, embedded thumbnail) can carry the place along.
+      if (o.metadata === 'all' && !photo.gps && src && src.jpegHeader) bytes = insertApp1(bytes, patchOrientation(src.jpegHeader));
+      else { const app1 = buildExifApp1(photo, o.metadata === 'nogps'); if (app1) bytes = insertApp1(bytes, app1); }
     }
     if (prof.icc && o.format === 'jpeg') bytes = PJ.ICC.jpeg(bytes, prof.icc);          // sits between the JFIF header and the EXIF block
     if (prof.icc && o.format === 'png') bytes = await PJ.ICC.png(bytes, prof.icc, PJ.ICC.names[prof.space]);
@@ -384,7 +413,7 @@
         // 16-bit TIFF comes straight from the render's own precision; resizing, output sharpening and
         // watermarks are done on an 8-bit canvas, so with any of those the file is 8-bit
         const want16 = o.format === 'tiff' && +o.tiffBits === 16;
-        const plain = o.resize === 'none' && o.sharpen === 'none' && !(o.wm && o.wmText);
+        const plain = o.resize === 'none' && o.sharpen === 'none' && !hasWm(o);
         const warnings = want16 && !plain ? ['16-bit TIFF applies to full-size exports without output sharpening or a watermark — these were written as 8-bit'] : [];
         const settings = (o.settingsOf && o.settingsOf.get(p.id)) || p.settings;
         // a file in a larger space than sRGB gets the wide-colour render itself (when the photo has one)
@@ -399,10 +428,27 @@
         } else {
           // the canvas steps (resize, sharpening, watermark) work on the numbers as they are; encode() knows which space they are in
           let canvas = E.toCanvas(Object.assign({}, res, { space: 'srgb' }));
-          const [tw, th] = targetSize(canvas.width, canvas.height, o);
-          canvas = resizeCanvas(canvas, tw, th);
+          if (o.resize === 'ai2x') {
+            // twice the size, the detail drawn in by the upscaling model; too large a result, or no model, leaves the size as it is
+            const En = PJ.Enhance, big = canvas.width * 2 > 16000 || canvas.height * 2 > 16000 || canvas.width * canvas.height * 4 > 200e6;
+            if (!En || big || (await En.missing('upscale')).length) warnings.push(big ? 'A photo was too large to enlarge 2× (the result would exceed 16,000 pixels on a side) — exported at its own size' : 'AI upscaling is not installed — exported at the photos\' own size');
+            else {
+              const id = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
+              const up = await En.run('upscale', { width: id.width, height: id.height, data: id.data, channels: 4, max: 255 }, { out: 2, signal: o.signal, onProgress: (f, t) => { step(0.7 + 0.14 * f); if (o.onDetail) o.onDetail('Enlarging, tile ' + t); } });
+              if (o.onDetail) o.onDetail('');
+              if (!up) { results.push({ photo: p, ok: false, skipped: true }); E.dropFull(); continue; }      // cancelled
+              const c2 = Dec.makeCanvas(up.width, up.height);
+              c2.getContext('2d').putImageData(new ImageData(up.data, up.width, up.height), 0, 0);
+              canvas = c2;
+            }
+          } else {
+            const [tw, th] = targetSize(canvas.width, canvas.height, o);
+            canvas = resizeCanvas(canvas, tw, th);
+          }
           if (o.sharpen !== 'none') outputSharpen(canvas, o.sharpen);
-          watermark(canvas, o);
+          const logo = hasWm(o) && o.wmKind === 'image' ? await loadLogo(o.wmImage) : null;
+          if (hasWm(o) && o.wmKind === 'image' && !logo) warnings.push('The watermark logo could not be read — exported without it');
+          watermark(canvas, o, logo);
           step(0.85);
           bytes = await encode(canvas, o, p, res.space);
         }
@@ -485,9 +531,19 @@
     const posSel = sel('wmPos', [['tl', 'Top left'], ['tc', 'Top center'], ['tr', 'Top right'], ['cc', 'Center'], ['bl', 'Bottom left'], ['bc', 'Bottom center'], ['br', 'Bottom right']]);
     const wmColor = h('input', { type: 'color', value: o.wmColor, style: { width: '44px', height: '26px', padding: 0, border: 0, background: 'none' } });
     wmColor.addEventListener('input', () => { o.wmColor = wmColor.value; });
+    const logoName = h('span', { class: 'mono', style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, color: 'var(--text-2)' } });
+    const logoBtn = h('button', { class: 'btn sm' }, icon('image'), 'Choose…');
+    logoBtn.addEventListener('click', async () => {
+      const got = await API.openFiles().catch(() => []), f = (got || []).find(x => /\.(png|jpe?g|webp)$/i.test(x.path || x.name || ''));
+      if (f && f.path) { o.wmImage = f.path; refresh(); }
+      else if (got && got.length) UI.toast('Choose a PNG, JPEG or WebP picture for the logo', 'circle-info');
+    });
+    const wmTextField = field('Text', txt('wmText', '© Your Name')), wmColorField = field('Color', wmColor);
+    const wmLogoField = h('div', { class: 'field' }, h('span', null, 'Logo (a PNG with a transparent background works best)'), h('div', { class: 'row' }, logoName, logoBtn));
+    const wmSizeField = field('Size (% of short edge)', num('wmSize', 0.5, 20, 0.5)), wmLogoSizeField = field('Logo width (% of short edge)', num('wmLogoSize', 2, 100, 1));
     const wmBox = h('div', { class: 'form-grid' },
-      field('Text', txt('wmText', '© Your Name')), h('div', { class: 'row', style: { alignItems: 'end' } }, field('Position', posSel), field('Color', wmColor)),
-      field('Size (% of short edge)', num('wmSize', 0.5, 20, 0.5)), field('Opacity %', num('wmOpacity', 5, 100)));
+      field('Watermark', sel('wmKind', [['text', 'Text'], ['image', 'Logo (a picture file)']])), h('div', { class: 'row', style: { alignItems: 'end' } }, field('Position', posSel), wmColorField),
+      wmTextField, wmLogoField, wmSizeField, wmLogoSizeField, field('Opacity %', num('wmOpacity', 5, 100)));
 
     // export presets
     const presetSel = h('select', { style: { maxWidth: '180px' } });
@@ -510,7 +566,7 @@
     const subTxt = txt('subfolder', 'Edited');
     const tiffField = field('TIFF bit depth', sel('tiffBits', [['8', '8 bits per channel'], ['16', '16 bits per channel (full size only)']]));
     const qualityField = h('div', { class: 'field' }, h('span', null, 'Quality'), qualityRow);
-    const metaField = field('Metadata', sel('metadata', [['all', 'Include camera metadata (EXIF)'], ['none', 'Strip all metadata']]));
+    const metaField = field('Metadata', sel('metadata', [['all', 'Include camera metadata (EXIF)'], ['nogps', 'Camera metadata, without the location'], ['none', 'Strip all metadata']]));
     const body = h('div', null,
       h('div', { class: 'section-title' }, 'Export location'),
       h('div', { class: 'form-grid' },
@@ -539,13 +595,13 @@
         vidNote) : null,
       h('div', { class: 'section-title' }, 'Image sizing'),
       h('div', { class: 'form-grid' },
-        field('Resize to fit', sel('resize', [['none', 'Original size'], ['long', 'Long edge'], ['short', 'Short edge'], ['wh', 'Width & height'], ['mp', 'Megapixels'], ['percent', 'Percentage']])),
+        field('Resize to fit', sel('resize', [['none', 'Original size'], ['long', 'Long edge'], ['short', 'Short edge'], ['wh', 'Width & height'], ['mp', 'Megapixels'], ['percent', 'Percentage'], ...(PJ.Enhance && PJ.Enhance.available() ? [['ai2x', 'Enlarge 2× with AI upscaling']] : [])])),
         h('div', { class: 'field' }, h('span', null, 'Size'), rzBox),
         h('div', { class: 'full' }, chk('dontEnlarge', "Don't enlarge"), preview)),
       h('div', { class: 'section-title' }, 'Output sharpening'),
       h('div', { class: 'form-grid' }, field('Sharpen for screen', sel('sharpen', [['none', 'None'], ['low', 'Low'], ['std', 'Standard'], ['high', 'High']]))),
       h('div', { class: 'section-title' }, 'Watermark'),
-      chk('wm', 'Add a text watermark'), wmBox,
+      chk('wm', 'Add a watermark'), wmBox,
       h('div', { class: 'section-title' }, 'After export'),
       API.isDesktop ? chk('reveal', API.share ? 'Open share sheet / viewer' : 'Show in file manager') : h('div', { class: 'muted' }, 'Files are saved to your browser downloads.'));
 
@@ -559,8 +615,12 @@
       tiffField.style.display = o.format === 'tiff' ? '' : 'none';
       metaField.style.display = ['jpeg', 'jxl'].includes(o.format) ? '' : 'none';
       subTxt.disabled = !o.useSub; subTxt.style.opacity = o.useSub ? 1 : 0.45;
-      rzBox.replaceChildren(rzInputs[o.resize] || h('span', { class: 'muted' }, 'Full resolution'));
+      rzBox.replaceChildren(rzInputs[o.resize] || h('span', { class: 'muted' }, o.resize === 'ai2x' ? 'Twice the width and height. Best on clean, sharp photos; grain is smoothed away.' : 'Full resolution'));
       wmBox.style.display = o.wm ? '' : 'none';
+      const isLogo = o.wmKind === 'image';
+      for (const f of [wmTextField, wmColorField, wmSizeField]) f.style.display = isLogo ? 'none' : '';
+      for (const f of [wmLogoField, wmLogoSizeField]) f.style.display = isLogo ? '' : 'none';
+      logoName.textContent = o.wmImage ? String(o.wmImage).split(/[\\/]/).pop() : 'none chosen'; logoName.title = o.wmImage || '';
       const p = photos[0];
       const [fw, fh] = (() => {
         const W = p.width || 4000, H = p.height || 3000;
@@ -581,7 +641,11 @@
     const m = UI.modal({
       title: `Export ${photos.length} ${photos.every(x => x.kind === 'video') ? 'Clip' : photos.some(x => x.kind === 'video') ? 'Item' : 'Photo'}${photos.length > 1 ? 's' : ''}`, icon: 'file-export', wide: true, body,
       footerLeft: presetSel,
-      buttons: [{ label: 'Cancel' }, { label: 'Export', primary: true, icon: 'file-export', onClick: () => { run(photos, o); } }]
+      buttons: [{ label: 'Cancel' }, { label: 'Export', primary: true, icon: 'file-export', onClick: async () => {
+        // the upscaling model and its runtime are downloaded first (after asking); without them the dialog stays open
+        if (o.resize === 'ai2x' && PJ.Enhance && !(await PJ.Enhance.ensure('upscale'))) return false;
+        run(photos, o);
+      } }]
     });
   }
 
@@ -704,5 +768,5 @@
     }
   }
 
-  global.PJ.Exporter = { openDialog, exportPhotos, run, busy, queueLength: () => queue.length, encodeTiff, encodeTiffRich, jxlWithExif, DEFAULTS, presetList, publishPresets, runPreset, buildExifApp1 };
+  global.PJ.Exporter = { openDialog, exportPhotos, run, busy, queueLength: () => queue.length, encodeTiff, encodeTiffRich, jxlWithExif, DEFAULTS, presetList, publishPresets, runPreset, buildExifApp1, watermark };
 })(window);
