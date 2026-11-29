@@ -1,8 +1,9 @@
 # Changes
 
-## Unreleased
+## 2.7.0
 
 **New**
+- A new app icon: a silver and tan camera, on every platform and in the title bar
 - Layers: content-aware fill by an AI model — Edit → Content-Aware Fill (AI model), Edit → Fill…, and an "AI model" tick on the Spot Healing brush. A small fill model (MI-GAN, 28 MB; an optional download the first time, run on the graphics card) makes up what belongs in the hole. The ordinary Content-Aware Fill stays the default: the model works on a 512-pixel piece, so large fills come out soft, and it can go wrong on big objects at the edge of the picture
 - AI upscaling, best quality: a second, much larger upscaling model (Real-ESRGAN x4plus, 64 MB, optional download) in Export and in the Layers export — finer detail, but several minutes for a large photo even on a fast graphics card
 - Layers: content-aware fill — select something and Edit → Content-Aware Fill (Shift+Backspace) replaces it with material made from its surroundings; the Spot Healing brush (J) does the same for what is painted over. Over a photo the result goes onto a layer of its own

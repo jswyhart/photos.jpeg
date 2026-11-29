@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#4A8FFF" />
+      <stop offset="52%" stop-color="#5B69F0" />
+      <stop offset="100%" stop-color="#7B47E6" />
+    </linearGradient>
+
+    <linearGradient id="silverTop" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#EEF1F6" />
+      <stop offset="100%" stop-color="#CFD6E0" />
+    </linearGradient>
+
+    <linearGradient id="silverShade" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#D7DDE6" />
+      <stop offset="100%" stop-color="#AAB3C2" />
+    </linearGradient>
+
+    <linearGradient id="lensRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#EEF1F6" />
+      <stop offset="55%" stop-color="#D4DBE4" />
+      <stop offset="100%" stop-color="#B0B9C7" />
+    </linearGradient>
+
+    <linearGradient id="leatherGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#E38136" />
+      <stop offset="12%" stop-color="#D47128" />
+      <stop offset="88%" stop-color="#D47128" />
+      <stop offset="100%" stop-color="#BA5E1D" />
+    </linearGradient>
+
+    <pattern id="knurl" width="6" height="24" patternUnits="userSpaceOnUse">
+      <rect width="3" height="24" fill="#DCE2EA" />
+      <rect x="3" width="3" height="24" fill="#9AA4B4" />
+    </pattern>
+
+    <pattern id="knurlDark" width="4" height="14" patternUnits="userSpaceOnUse">
+      <rect width="2" height="14" fill="#182036" />
+      <rect x="2" width="2" height="14" fill="#8E98A8" />
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bgGrad)" />
+
+  <g id="nikon-zf-camera">
+
+    <g id="strap-lugs">
+      <circle cx="72" cy="212" r="10" fill="#CFD6E0" />
+      <circle cx="72" cy="212" r="4.5" fill="#527BF6" />
+      <circle cx="440" cy="212" r="10" fill="#B8C1CE" />
+      <circle cx="440" cy="212" r="4.5" fill="#6362EC" />
+    </g>
+
+    <g id="top-dials">
+      <rect x="92" y="180" width="40" height="14" rx="2" fill="url(#knurl)" />
+      <rect x="92" y="191" width="40" height="3" fill="#8C96A6" />
+
+      <rect x="142" y="168" width="24" height="8" rx="3" fill="#EEF1F6" />
+      <rect x="136" y="174" width="36" height="20" rx="3" fill="url(#silverShade)" />
+      <rect x="136" y="190" width="36" height="4" fill="#8C96A6" />
+
+      <rect x="176" y="164" width="50" height="20" rx="2" fill="url(#knurl)" />
+      <rect x="184" y="160" width="34" height="4" rx="1" fill="#DCE2EA" />
+      <rect x="176" y="184" width="50" height="10" fill="#9AA4B4" />
+
+      <rect x="336" y="164" width="58" height="20" rx="2" fill="url(#knurl)" />
+      <rect x="346" y="160" width="38" height="4" rx="1" fill="#DCE2EA" />
+      <rect x="336" y="184" width="58" height="10" fill="#9AA4B4" />
+    </g>
+
+    <g id="pentaprism">
+      <rect x="242" y="124" width="12" height="10" rx="1.5" fill="#CFD6E0" />
+      <rect x="274" y="124" width="12" height="10" rx="1.5" fill="#CFD6E0" />
+      <polygon points="244,128 284,128 312,158 216,158" fill="#E6EBF1" />
+      <polygon points="216,158 312,158 320,186 208,186" fill="url(#silverTop)" />
+      <polygon points="208,186 320,186 326,204 202,204" fill="#A6B0BF" />
+      <line x1="218" y1="158" x2="310" y2="158" stroke="#FFFFFF" stroke-width="2" opacity="0.6" />
+    </g>
+
+    <g id="top-plate">
+      <path d="M84,194 H428 A8,8 0 0 1 436,202 V228 H76 V202 A8,8 0 0 1 84,194 Z" fill="url(#silverTop)" />
+      <path d="M406,194 H428 A8,8 0 0 1 436,202 V228 H406 Z" fill="#B8C1CE" />
+      <polygon points="204,194 324,194 332,228 196,228" fill="#C4CCD8" />
+      <rect x="110" y="213" width="38" height="13" rx="2" fill="url(#knurlDark)" stroke="#141A2E" stroke-width="2" />
+      <circle cx="380" cy="211" r="8.5" fill="#F5A623" />
+    </g>
+
+    <g id="camera-body">
+      <path d="M76,228 H436 V235 H132 C118,235 112,240 100,240 H76 Z" fill="#141A2E" />
+      <path d="M76,240 H100 C112,240 118,235 132,235 H436 V362 H132 C118,362 112,357 100,357 H76 Z" fill="url(#leatherGrad)" />
+      <line x1="128" y1="235" x2="128" y2="362" stroke="#B65B1C" stroke-width="2" opacity="0.45" />
+      <line x1="406" y1="235" x2="406" y2="362" stroke="#A85217" stroke-width="2" opacity="0.45" />
+      <path d="M76,357 H100 C112,357 118,362 132,362 H436 V369 H76 Z" fill="#141A2E" />
+    </g>
+
+    <g id="bottom-plate">
+      <path d="M76,369 H436 V378 A8,8 0 0 1 428,386 H84 A8,8 0 0 1 76,378 Z" fill="url(#silverShade)" />
+      <rect x="76" y="381" width="360" height="5" rx="2.5" fill="#9AA4B4" opacity="0.7" />
+    </g>
+
+    <g id="fn-button">
+      <circle cx="172" cy="336" r="14" fill="#141A2E" />
+      <circle cx="172" cy="336" r="9.5" fill="none" stroke="#B4BDCB" stroke-width="2.5" />
+    </g>
+
+    <g id="lens-release">
+      <rect x="330" y="271" width="60" height="36" rx="18" fill="#141A2E" />
+      <circle cx="372" cy="289" r="10" fill="none" stroke="#B4BDCB" stroke-width="2.5" />
+    </g>
+
+    <g id="lens">
+      <circle cx="264" cy="289" r="90" fill="#141A2E" />
+      <circle cx="264" cy="289" r="80" fill="url(#lensRingGrad)" />
+      <circle cx="264" cy="289" r="66" fill="#A6B0BF" />
+      <circle cx="264" cy="289" r="60" fill="#141A2E" />
+      <circle cx="264" cy="289" r="46" fill="#3E57C6" />
+      <circle cx="264" cy="289" r="35" fill="#172042" />
+      <circle cx="252" cy="276" r="11" fill="#C4CCD8" />
+    </g>
+
+  </g>
+</svg>
