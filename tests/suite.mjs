@@ -939,6 +939,50 @@ test('AI noise reduction and AI upscaling: the models run here, tile by tile, in
   return `grain ${r.before.toFixed(1)} → ${r.after.toFixed(1)} levels on ${r.backend === 'webgpu' ? (r.adapter || 'the graphics card') : 'the processor'}; enlarged to ${r.up[0]} × ${r.up[1]}`;
 });
 
+test('layers: blend modes, opacity, masks and adjustments put a picture together; a composition is exported and kept in the catalog', async () => {
+  const r = await page(async (dir) => {
+    const App = PJ.App, Cat = PJ.Catalog, LY = PJ.Layers, L = App.layers, w = (ms) => new Promise(r => setTimeout(r, ms));
+    // the compositor on its own: two colours, every way of laying one on the other
+    const W = 40, H = 20, mk = (extra) => ({ w: W, h: H, bg: '#000000', layers: [
+      { id: 'a', type: 'fill', color: '#ff0000', opacity: 100, x: W / 2, y: H / 2, w: W, h: H, scale: 1 },
+      Object.assign({ id: 'b', type: 'fill', color: '#00ff00', opacity: 100, x: W / 2, y: H / 2, w: W, h: H, scale: 1 }, extra)] });
+    const half = new OffscreenCanvas(W, H), hx = half.getContext('2d'); hx.fillStyle = '#fff'; hx.fillRect(W / 2, 0, W / 2, H);      // a mask: only the right half shows
+    const px = (doc, mask, x) => { const c = new OffscreenCanvas(W, H); LY.compose(c, doc, 1, () => null, (l) => l.id === 'b' ? mask || null : null); return Array.from(c.getContext('2d').getImageData(x == null ? 5 : x, 10, 1, 1).data.slice(0, 3)); };
+    const out = { normal: px(mk({})), multiply: px(mk({ blend: 'multiply' })), screen: px(mk({ blend: 'screen' })), half: px(mk({ opacity: 50 })), hidden: px(mk({ visible: false })),
+      maskLeft: px(mk({}), half, 5), maskRight: px(mk({}), half, 35) };
+    const grey = mk({}); grey.layers.push({ id: 'c', type: 'adjust', saturation: -100, opacity: 100, x: W / 2, y: H / 2, w: W, h: H, scale: 1 });
+    out.grey = px(grey);
+    const small = mk({ scale: 0.5 }); out.smallIn = px(small, null, 20); out.smallOut = px(small, null, 2);      // a layer at half size covers only the middle
+    out.box = LY.toLayer({ x: 100, y: 50, w: 40, h: 20, scale: 2, rot: 90 }, 100, 90).map(v => Math.round(v));     // a turned layer: the point below its centre is at its right edge
+    // through the tab: a composition from two photos, a text layer, undo, export, and the catalog keeps it
+    const had = Cat.state.comps.length, ps = Cat.state.photos.filter(p => p.kind !== 'video').slice(0, 2);
+    App.setModule('layers');
+    const d = L.newFromPhotos(ps); await w(300);
+    out.doc = [d.w, d.h, d.layers.length, d.layers[0].type]; out.first = [ps[0].width, ps[0].height];
+    L.addText(); out.withText = d.layers.length; L.undo(); out.undone = d.layers.length; L.redo(); out.redone = d.layers.length;
+    const e = await L.exportTo({ folder: dir, name: 'layers-suite', format: 'png', conflict: 'overwrite' });
+    const bm = await createImageBitmap(new Blob([await PJ.API.readFile(e.path)]));
+    out.file = [bm.width, bm.height];
+    await Cat.save();
+    const saved = await PJ.API.loadCatalog();
+    out.saved = [saved.version, (saved.comps || []).length - had, saved.comps[saved.comps.length - 1].layers.length];
+    Cat.state.comps.length = had; L.open(Cat.state.comps[0] || null); await Cat.save();
+    const plain = await PJ.API.loadCatalog(); out.plain = [plain.version, (plain.comps || []).length - had];
+    App.runCommand('library');
+    return out;
+  }, outDir);
+  const is = (a, b, t) => a.every((v, i) => Math.abs(v - b[i]) <= (t || 2));
+  assert(is(r.normal, [0, 255, 0]) && is(r.multiply, [0, 0, 0]) && is(r.screen, [255, 255, 0]) && is(r.half, [128, 128, 0], 3) && is(r.hidden, [255, 0, 0]), 'blend modes and opacity: ' + JSON.stringify(r));
+  assert(is(r.maskLeft, [255, 0, 0]) && is(r.maskRight, [0, 255, 0]), 'a mask must hide its layer only where it says: ' + JSON.stringify(r));
+  assert(Math.abs(r.grey[0] - r.grey[1]) <= 2 && Math.abs(r.grey[1] - r.grey[2]) <= 2 && r.grey[1] > 100, 'an adjustment layer must act on what lies below: ' + JSON.stringify(r.grey));
+  assert(is(r.smallIn, [0, 255, 0]) && is(r.smallOut, [255, 0, 0]) && r.box[0] === 40 && r.box[1] === 10, 'placing a layer: ' + JSON.stringify(r));
+  assert(r.doc[0] === r.first[0] && r.doc[1] === r.first[1] && r.doc[2] === 2 && r.doc[3] === 'photo', 'a composition takes its size from the first photo: ' + JSON.stringify(r));
+  assert(r.withText === 3 && r.undone === 2 && r.redone === 3, 'undo and redo: ' + JSON.stringify(r));
+  assert(r.file[0] === r.doc[0] && r.file[1] === r.doc[1], 'the export has the composition\'s size: ' + JSON.stringify(r));
+  assert(r.saved[0] === 4 && r.saved[1] === 1 && r.saved[2] === 3 && r.plain[0] === 4 && r.plain[1] === 0, 'the catalog keeps compositions, and still saves once they are deleted: ' + JSON.stringify(r));
+  return `${r.doc[0]} × ${r.doc[1]} composition exported`;
+});
+
 test('stacks collapse and reopen', async () => {
   const r = await page(async () => {
     const App = PJ.App, Cat = PJ.Catalog, w = (ms) => new Promise(r => setTimeout(r, ms));

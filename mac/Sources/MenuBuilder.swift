@@ -96,6 +96,7 @@ enum MenuBuilder {
         photo.addItem(cmd("Make a Time-lapse Video…", "timelapse"))
         photo.addItem(cmd("Find the Sharpest…", "findSharpest"))
         photo.addItem(cmd("Reduce Noise with AI…", "aiDenoise"))
+        photo.addItem(cmd("New Composition (Layers)", "newComposition"))
         photo.addItem(cmd("Rename or Move…", "batchRename"))
         photo.addItem(.separator())
         photo.addItem(cmd("New Snapshot…", "newSnapshot", "n", [.command]))

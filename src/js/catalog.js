@@ -97,6 +97,7 @@
     exportPresets: [],
     luts: [],
     people: [],          // named people (faces.js): [{ id, name }]
+    comps: [],           // compositions of the Layers tab (layers.js)
     prefs: {},
     loaded: false
   };
@@ -130,7 +131,10 @@
   }
   function serialize() {
     return {
-      app: 'photos.jpeg', version: VERSION, savedAt: new Date().toISOString(),
+      // A catalog that never held a composition stays in the format the versions before the Layers tab read.
+      // Once it has held one it stays in the new format, compositions or not: the apps refuse to put an
+      // older format over a newer one (that is how a newer catalog is kept safe from an older app).
+      app: 'photos.jpeg', version: (state.format = Math.max(state.format || 3, state.comps.length ? VERSION : 3)), savedAt: new Date().toISOString(),
       photos: state.photos.map(p => {
         const o = { ...p };
         delete o._thumbUrl; delete o._busy; delete o._thumbRetry; delete o._unreadable;
@@ -144,12 +148,13 @@
       exportPresets: state.exportPresets,
       luts: state.luts,
       people: state.people,
+      comps: state.comps,
       prefs: state.prefs
     };
   }
   /** The catalog format this version reads and writes. A catalog with a higher number comes from a
       newer app and is opened read-only: saving it from here would drop what this version doesn't know. */
-  const VERSION = 3;
+  const VERSION = 4;
   function scheduleSave() {
     if (state.newer) return;
     clearTimeout(saveTimer);
@@ -171,6 +176,8 @@
       state.exportPresets = data.exportPresets || [];
       state.luts = data.luts || [];
       state.people = data.people || [];
+      state.comps = Array.isArray(data.comps) ? data.comps : [];
+      state.format = Math.min(VERSION, +data.version || 3);
       state.prefs = data.prefs || {};
       if (!PJ.API.isDesktop) state.photos.forEach(p => { p.missing = true; });
     }

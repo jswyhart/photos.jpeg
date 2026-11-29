@@ -260,6 +260,20 @@ Select the photos, then Photo → **Merge to HDR…**, **Merge to Panorama…** 
 
 Photo → **Make a Time-lapse Video…** (also in the right-click menu) turns the selected photos into an MP4, in the order they were taken and each with its own Develop settings — edit one, sync the settings to the rest, then make the video. Choose the frames per second, how many frames each photo stays, the size (720p to 4K), the shape (16:9, the photos' own, square, upright…) and whether a photo of another shape fills the frame or is shown whole. The video has no sound; it can be added to the catalog when it is done. A photo that cannot be opened is left out and reported.
 
+## Layers
+
+The **Layers** tab (next to Library, Develop and Map) puts pictures together from several layers: a sky from one photo behind a building from another, a person cut out onto a new background, a title over a picture, a texture blended into a portrait.
+
+- **Compositions.** *From selection* makes one from the photos selected in the filmstrip: the first sets its size and lies at the bottom, the others go on top. *Blank…* starts from a size and a background (black, white or transparent). Compositions are kept in the catalog; the photos themselves are never changed.
+- **Layers.** A *photo* layer shows a photo of the catalog exactly as Develop makes it and keeps following its edits (double-click it, or press Develop, to edit it). *Colour* is one colour over everything, *Text* a line or more of text, and *Adjust* changes brightness, contrast, saturation, hue and blur of everything below it. Add photos by dragging them from the filmstrip onto the picture.
+- **Each layer** has an opacity and a blend mode (Normal, Multiply, Screen, Overlay, Soft and Hard light, Darken, Lighten, Colour dodge and burn, Difference, Exclusion, Hue, Saturation, Colour, Luminosity), and can be hidden, renamed (double-click), duplicated (Ctrl+J), moved up or down, and deleted (Del).
+- **Placing.** Drag a layer to move it, a corner to resize it, the knob above it to turn it (Shift: steps of 15°; Shift while moving keeps it on one axis). Arrow keys nudge. *Fit* and *Fill* size it to the composition; two buttons mirror it. 100% is the photo's own pixels.
+- **Masks.** B takes the brush: *Hide* paints parts of the layer away so that the layers below show, *Reveal* paints them back (X switches, [ and ] change the size). **Cut out subject** finds a photo's subject with the mask model and hides the rest — touch it up with the brush. *Invert* swaps what is hidden; an adjustment layer's mask says where it acts.
+- **View.** The wheel zooms, Space-drag (or the middle button) moves the view, 0 fits it, 1 shows 1:1. Ctrl+Z / Ctrl+Shift+Z undo and redo.
+- **Export…** (Ctrl+Shift+E) writes the picture as JPEG, PNG (keeps transparency) or TIFF at the composition's full size, from the photos' full-size renders, and can add it to the catalog.
+
+The picture is put together by the browser engine's 2D canvas, which draws on the graphics card through Direct3D (Metal on a Mac) — any graphics card, integrated ones included. On screen it is shown at up to 2048 pixels, so zooming in far shows less than the export will hold. Blending is done on the sRGB values, as most layer editors do by default. Limits of this first version: 8 bits per channel, sRGB only, no layer groups, text in the system font, and adjustment layers need a browser engine with canvas filters (Windows and Android have it; older macOS versions may not).
+
 ## AI noise reduction and AI upscaling
 
 Two neural networks that make a better picture out of a picture. Both run on this computer — nothing is uploaded — on the graphics card through WebGPU: Preferences → **AI features run on** chooses the fast graphics card, the power-saving one (a laptop's integrated graphics), or the processor, which works everywhere but takes minutes per photo. (Windows and Mac apps; not on Android.)
@@ -407,6 +421,7 @@ src/js/rawmatrices.js  Camera colour matrices (from LibRaw)
 src/js/xmp.js      Lightroom/Camera Raw XMP sidecars
 src/js/luts.js     .cube LUT library
 src/js/map.js      Map view (OpenStreetMap)
+src/js/layers.js   Layers tab: compositions of photo, colour, text and adjustment layers
 src/js/dupes.js    Duplicate finder
 src/js/virtual.js  Virtualized grid and filmstrip
 src/js/formats.js  TIFF, PSD, EXR, HDR, PNM, TGA, QOI and HEIC decoders

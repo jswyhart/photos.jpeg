@@ -589,6 +589,18 @@ body.touch select, body.touch input[type="text"], body.touch input[type="search"
 .sharp-row .sr-n { flex: 1; min-width: 0; font-size: 12px; } .sharp-row .sr-n > div:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sharp-row .sr-bar { height: 4px; background: #33363c; border-radius: 2px; margin-top: 5px; overflow: hidden; } .sharp-row .sr-bar i { display: block; height: 100%; background: var(--accent); }
 .sharp-row b { font-family: var(--mono); font-size: 12px; }
+.layers-view { position: absolute; inset: 0; overflow: hidden; background: #0e0f11; outline: none; touch-action: none; user-select: none; }
+.layers-view canvas { position: absolute; left: 0; top: 0; }
+.layers-view canvas + canvas { pointer-events: none; }
+.layers-view.cur-brush { cursor: none; }
+.ly-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 440px; text-align: center; color: var(--text-2); line-height: 1.55; font-size: 12.5px; pointer-events: none; }
+.ly-empty i { font-size: 34px; color: #4a4d55; display: block; margin-bottom: 12px; } .ly-empty b { display: block; color: var(--text); font-size: 14px; margin-bottom: 6px; }
+.ly-list { display: flex; flex-direction: column; gap: 3px; max-height: 38vh; overflow-y: auto; }
+.ly-item { display: flex; align-items: center; gap: 7px; padding: 4px 7px; border-radius: 5px; background: var(--bg-2); border: 1px solid var(--border); cursor: pointer; min-height: 38px; }
+.ly-item:hover { border-color: var(--border-2); } .ly-item.on { border-color: var(--accent); background: var(--accent-soft); } .ly-item.off { opacity: .5; }
+.ly-item button { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 2px 3px; } .ly-item button:hover { color: #fff; }
+.ly-item img, .ly-item .ly-sw, .ly-item .ly-ic { width: 40px; height: 28px; object-fit: cover; border-radius: 3px; flex: none; background: #222; display: flex; align-items: center; justify-content: center; color: var(--text-2); }
+.ly-item .mi-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ly-item .ly-mask { color: var(--text-2); font-size: 11px; }
 .map-none b { display: block; color: var(--text); font-size: 13.5px; margin-bottom: 4px; }
 
 /* ---------- Duplicates ---------- */

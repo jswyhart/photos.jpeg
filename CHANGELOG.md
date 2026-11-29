@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+**New**
+- Layers: a new tab next to Library, Develop and Map for putting pictures together from layers — photos (their Develop edits stay live), colours, text and adjustment layers, each with opacity, one of 16 blend modes, a place (move, resize, turn, mirror) and a mask painted with a brush or cut out around the subject automatically. Compositions are kept in the catalog and exported at full size as JPEG, PNG or TIFF
+
 ## 2.4.3
 
 **New**

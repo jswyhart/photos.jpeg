@@ -63,7 +63,7 @@
   }
 
   /* ---------------- modules ---------------- */
-  let library, develop, viewer;
+  let library, develop, viewer, layers;
 
   function setModule(m) {
     if (m === 'map') { library.view.mode = 'map'; Cat.setPref('lib.mode', 'map'); m = 'library'; }
@@ -77,16 +77,18 @@
     closeDrawers();
     const isMap = m === 'library' && library.view.mode === 'map';
     document.querySelectorAll('.modules button').forEach(b => b.classList.toggle('on', b.dataset.module === (isMap ? 'map' : m)));
-    const lib = m === 'library';
-    els.left.replaceChildren(lib ? library.left : develop.left);
-    els.right.replaceChildren(lib ? library.right : develop.right);
-    els.top.replaceChildren(lib ? library.topbar : develop.topbar);
-    els.bottom.replaceChildren(lib ? library.bottombar : develop.bottombar);
+    const lib = m === 'library', lay = m === 'layers';
+    els.left.replaceChildren(lib ? library.left : lay ? layers.left : develop.left);
+    els.right.replaceChildren(lib ? library.right : lay ? layers.right : develop.right);
+    els.top.replaceChildren(lib ? library.topbar : lay ? layers.topbar : develop.topbar);
+    els.bottom.replaceChildren(lib ? library.bottombar : lay ? layers.bottombar : develop.bottombar);
     library.showStage(lib && Cat.state.photos.length);
     els.empty.classList.toggle('hidden', !!Cat.state.photos.length || !lib);
-    els.viewerEl.classList.toggle('hidden', lib);
-    if (lib && PJ.Video.player.playing) PJ.Video.player.pause();
-    if (!lib) {
+    els.viewerEl.classList.toggle('hidden', lib || lay);
+    layers.show(lay);
+    if ((lib || lay) && PJ.Video.player.playing) PJ.Video.player.pause();
+    if (lay) { /* the Layers tab draws itself */ }
+    else if (!lib) {
       const p = activePhoto();
       if (viewer.st.photo !== p) { viewer.setPhoto(p); develop.setPhoto(p); }
       else { viewer.draw(); develop.syncAll(); }
@@ -958,6 +960,7 @@
       for (const e of p.snapshots || []) masksOf(e.settings);
     }
     for (const l of Cat.state.luts || []) keep.add(l.id);
+    if (layers) for (const k of layers.storeKeys()) keep.add(k);
     if (PJ.Proof) for (const pr of PJ.Proof.list()) keep.add(PJ.Proof.key(pr.id));
     for (const pr of Cat.state.presets || []) masksOf(pr.settings);
     if (clipboard) masksOf(clipboard.partial);
@@ -1170,6 +1173,7 @@
       { label: 'Merge to Focus Stack…', icon: 'layer-group', hidden: n < 2 || !API.writeFile, action: () => mergePhotos('stack') },
       { label: 'Reduce Noise with AI…', icon: 'wand-magic-sparkles', hidden: !PJ.Enhance || !PJ.Enhance.available() || !API.writeFile, action: () => aiDenoise() },
       { label: 'Find the Sharpest…', icon: 'bullseye', hidden: n < 2, action: () => findSharpest() },
+      { label: n > 1 ? `New Composition from ${n} Photos (Layers)` : 'New Composition (Layers)', icon: 'layer-group', action: () => commands.newComposition() },
       { label: 'Make a Time-lapse Video…', icon: 'film', hidden: n < 2 || !API.openWrite || !PJ.Timelapse, action: () => PJ.Timelapse.open(targets()) },
       '-',
       { label: 'Auto Tone', icon: 'wand-magic-sparkles', key: 'Ctrl+Shift+U', action: () => autoToneSelection() },
@@ -1488,6 +1492,15 @@
       return;
     }
     if (isTyping(e)) return;
+    // the Layers tab has its own keys; the tabs' own shortcuts (G, D) still leave it
+    if (module === 'layers') {
+      if (layers.onKey(e)) { e.preventDefault(); return; }
+      const kk = e.key.toLowerCase();
+      if (!(e.ctrlKey || e.metaKey) && kk === 'g') return commands.library();
+      if (!(e.ctrlKey || e.metaKey) && kk === 'd') return setModule('develop');
+      if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); return preferences(); }
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key;
     const dev = module === 'develop';
@@ -1632,7 +1645,8 @@
     print: printDialog,
     reset: () => module === 'develop' ? develop.resetAll() : resetSelection(),
     library: () => { if (library.view.mode === 'map') { library.view.mode = 'grid'; Cat.setPref('lib.mode', 'grid'); } setModule('library'); },
-    develop: () => setModule('develop'), map: () => setModule('map'), duplicates: () => PJ.Dupes.open(app),
+    develop: () => setModule('develop'), map: () => setModule('map'), layers: () => setModule('layers'),
+    newComposition: () => { setModule('layers'); layers.newFromPhotos(selectedPhotos()); }, duplicates: () => PJ.Dupes.open(app),
     beforeAfter: () => { setModule('develop'); viewer.setCompare(viewer.st.compare === 'side' ? 'single' : 'side'); },
     clipping: () => develop.toggleClip('both'),
     zoomFit: () => viewer.setZoom('fit'), zoom100: () => viewer.setZoom(1),
@@ -1667,7 +1681,7 @@
     openDevelop, photoMenu, selectIds, setRating, setFlag, setLabel, rotate, flip, removePhotos, copySettings, pasteSettings, syncSettings,
     refreshPhotos, refreshView, autoGradeSelection, gradeLookMenu, xmpRead, xmpWrite, preferences,
     applyPresetToSelection, autoToneSelection, resetSelection, slideshow, setModule, runCommand, back, toggleDrawer,
-    compareView, printSheet, storeKeys, cleanCatalog, mergePhotos, aiDenoise, findSharpest, exportSelected: () => PJ.Exporter.openDialog(targets())
+    compareView, printSheet, storeKeys, cleanCatalog, mergePhotos, aiDenoise, findSharpest, importDescs, exportSelected: () => PJ.Exporter.openDialog(targets())
   });
 
   async function boot() {
@@ -1676,7 +1690,9 @@
     app.transport = PJ.Transport.create(app, viewer, els.viewerEl);
     library = PJ.Library.create(app);
     els.empty.appendChild(library.empty());
-    app.viewer = viewer; app.develop = develop; app.library = library;
+    layers = PJ.Layers.create(app);
+    document.getElementById('stage').appendChild(layers.el);
+    app.viewer = viewer; app.develop = develop; app.library = library; app.layers = layers;
 
     document.querySelectorAll('.modules button').forEach(b => b.addEventListener('click', () => {
       // "Library" from the map goes back to the grid

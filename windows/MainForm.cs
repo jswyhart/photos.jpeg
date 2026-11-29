@@ -424,6 +424,7 @@ public sealed class MainForm : Form
                 Cmd("Make a Time-lapse Video…", "timelapse"),
                 Cmd("Find the Sharpest…", "findSharpest"),
                 Cmd("Reduce Noise with AI…", "aiDenoise"),
+                Cmd("New Composition (Layers)", "newComposition"),
                 Sep(),
                 Sub("Set Rating", [.. Enumerable.Range(0, 6).Select(n => Cmd(n == 0 ? "None" : new string('★', n), $"rating:{n}", n.ToString()))]),
                 Sub("Set Flag", Cmd("Pick", "flag:1", "P"), Cmd("Unflagged", "flag:0", "U"), Cmd("Reject", "flag:-1", "X")),
