@@ -133,7 +133,7 @@
       app: 'photos.jpeg', version: VERSION, savedAt: new Date().toISOString(),
       photos: state.photos.map(p => {
         const o = { ...p };
-        delete o._thumbUrl; delete o._busy; delete o._thumbRetry;
+        delete o._thumbUrl; delete o._busy; delete o._thumbRetry; delete o._unreadable;
         o.settings = sparse(p.settings, DEF);
         o.history = p.history.map(sparseEntry);
         if (p.snapshots && p.snapshots.length) o.snapshots = p.snapshots.map(sparseEntry);

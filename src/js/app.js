@@ -463,7 +463,7 @@
       if (diskChanged) changed++;
       E.invalidate(group[0]);
       if (PJ.Video) PJ.Video.forget(path);
-      group.forEach(p => E.queueThumb(p));
+      group.forEach(p => { delete p._unreadable; delete p._thumbRetry; E.queueThumb(p); });
     }
     UI.activity('');
     Cat.scheduleSave();

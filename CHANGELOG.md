@@ -1,5 +1,16 @@
 # Changes
 
+## 2.4.1
+
+**Better**
+- Lytro photos: Click to focus — press the button in Light Field and click what should be sharp
+- The Light Field panel shows only the controls that apply to what is being made, with a short explanation
+- A file that cannot be opened is marked "Cannot open" on its thumbnail, with the reason
+
+**Fixed**
+- "Generating previews…" no longer stays on for ever when the catalog holds a file that cannot be opened (it was tried again and again)
+- The navigator no longer keeps showing a preset preview of the previous photo after moving to another one
+
 ## 2.4.0
 
 **New**

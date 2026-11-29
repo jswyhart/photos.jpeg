@@ -633,6 +633,9 @@
 
   function queueThumb(photo, front) {
     if (!photo || photo.missing) return;
+    // a file that could not be opened is not tried again by itself (the grid asks for every missing preview
+    // each time it is drawn); Refresh, or opening the photo, clears the mark and tries once more
+    if (photo._unreadable && !front) return;
     if (front) { thumbQueue.delete(photo.id); const rest = [...thumbQueue]; thumbQueue.clear(); thumbQueue.set(photo.id, photo); rest.forEach(([k, v]) => thumbQueue.set(k, v)); }
     else thumbQueue.set(photo.id, photo);
     runThumbs();
@@ -671,6 +674,7 @@
       const bytes = new Uint8Array(await blob.arrayBuffer());
       await API.saveThumb(photo.id, bytes);
       photo.thumbV = (photo.thumbV || 0) + 1;
+      delete photo._unreadable;
       Cat.scheduleSave();
       thumbEvents.emit('thumb', photo);
     } catch (e) {
@@ -682,6 +686,7 @@
         return;
       }
       console.warn('thumb failed', photo.name, e);
+      photo._unreadable = String(e && e.message || e || '').slice(0, 160) || 'This file could not be opened';
       let gone = false;
       try { gone = API.stat ? !(await API.stat(photo.path)) && !(API.fileSize && await API.fileSize(photo.path).catch(() => 0)) : false; } catch (_) { gone = false; }
       if (gone) photo.missing = true;
@@ -750,6 +755,12 @@
     return P.neutralizeWB(r / n, g / n, b / n);
   }
 
+  /** Where an output position (full-res output px) lies in the source picture, as fractions of its width and height — null when outside it. */
+  async function sourcePoint(photo, settings, ox, oy) {
+    const src = await ensureSource(photo), lv = src.proxy, scale = Math.max(lv.width, lv.height) / Math.max(src.fullW, src.fullH);
+    const p = [0, 0]; P.buildGeometry(P.normalizeSettings(settings), lv.width, lv.height).toSource(ox * scale, oy * scale, p);
+    return p[0] < 0 || p[1] < 0 || p[0] > lv.width || p[1] > lv.height ? null : [p[0] / lv.width, p[1] / lv.height];
+  }
   /** Average linear source color at an output position (in full-res output px). */
   async function sampleAt(photo, settings, ox, oy, radius) {
     const src = await ensureSource(photo);
@@ -916,6 +927,6 @@
 
   global.PJ.Engine = {
     P3_CANVAS, PROXY_EDGE, DRAFT_EDGE, pool, ensureSource, cachedSource, needsDevelop, prefetch, ensureFull, render, toCanvas,
-    queueThumb, thumbStatus: () => ({ active: thumbActive, queued: thumbQueue.size }), thumbEvents, autoTone, autoGrade, autoWB, sampleAt, renderFull, renderGPUFull, renderGPU, renderGPUTile, dropGpuFull, gpuReady, dhash, gpuInfo: () => ({ on: !!gpu && !gpuOff, off: gpuOff, full: !!gpuF && !gpuFOff, fullOff: gpuFOff }), dropFull, seedFor, invalidate
+    queueThumb, thumbStatus: () => ({ active: thumbActive, queued: thumbQueue.size }), thumbEvents, autoTone, autoGrade, autoWB, sampleAt, sourcePoint, renderFull, renderGPUFull, renderGPU, renderGPUTile, dropGpuFull, gpuReady, dhash, gpuInfo: () => ({ on: !!gpu && !gpuOff, off: gpuOff, full: !!gpuF && !gpuFOff, fullOff: gpuFOff }), dropFull, seedFor, invalidate
   };
 })(window);

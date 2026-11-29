@@ -745,14 +745,27 @@
       if (!photo) return;
       photo.settings.lf.mode = +lfMode.value;
       Cat.commit(photo, 'Light field: ' + lfMode.options[lfMode.selectedIndex].textContent);
-      viewer.update('commit'); E.queueThumb(photo, true);
+      viewer.update('commit'); E.queueThumb(photo, true); lfSync();
     });
-    lfPanel.body.append(
-      h('div', { class: 'wide-row' }, lfMode),
-      bslider('lf.focus', 'Focus', -100, 100),
-      bslider('lf.aperture', 'Aperture', 10, 100),
-      h('div', { class: 'hint' }, 'Focus: 0 is where the camera focused; the further from 0, the nearer or farther. Aperture: less of the lens opening puts more of the scene in focus. All in focus works out the depth of the scene first, which takes a few seconds the first time.'));
-    controls.push({ sync: () => { const on = !!(photo && PJ.Lytro && PJ.Lytro.is(photo.name)); lfPanel.el.style.display = on ? '' : 'none'; if (on) lfMode.value = String(PJ.Lytro.lf(photo).mode); } });
+    lfMode.style.width = '100%';
+    const lfFocus = bslider('lf.focus', 'Focus', -100, 100), lfAperture = bslider('lf.aperture', 'Aperture', 10, 100);
+    const lfPick = h('button', { class: 'btn sm', title: 'Then click the thing in the photo that should be sharp. The first time on a photo this takes a few seconds, while its depth is worked out.', onclick: () => photo && viewer.setTool('lf') }, icon('crosshairs'), ' Click to focus');
+    const lfHint = h('div', { class: 'muted', style: { fontSize: '11px', lineHeight: '1.35', marginTop: '6px' } });
+    lfPanel.body.append(h('div', { class: 'wide-row' }, lfMode), h('div', { class: 'wide-row', style: { marginBottom: '4px' } }, lfPick), lfFocus, lfAperture, lfHint);
+    const lfSync = () => {
+      const on = !!(photo && PJ.Lytro && PJ.Lytro.is(photo.name));
+      lfPanel.el.style.display = on ? '' : 'none';
+      if (!on) return;
+      const mode = PJ.Lytro.lf(photo).mode;
+      lfMode.value = String(mode);
+      // only what applies is shown: focus when focused at one depth, aperture unless the depth map is shown
+      lfFocus.style.display = mode === 0 ? '' : 'none'; lfPick.parentNode.style.display = mode === 0 ? '' : 'none'; lfAperture.style.display = mode === 2 ? 'none' : '';
+      lfPick.classList.toggle('active', viewer.st.tool === 'lf');
+      lfHint.textContent = mode === 0 ? 'Focus 0 is where the camera focused. A smaller aperture puts more of the scene in focus.'
+        : mode === 1 ? 'Sharp from front to back. The first time on a photo this takes a few seconds, while its depth is worked out.'
+          : 'Near is light, far is dark. Good at edges and on texture; rough in smooth or noisy areas.';
+    };
+    controls.push({ sync: lfSync });
     const calPanel = UI.panel({ id: 'd-calib', title: 'Calibration', icon: 'sliders', collapsed: true });
     // wide colour: a property of the photo (like its file), not an edit — presets, paste and reset leave it alone
     const wideChk = UI.checkbox('Wide colour (Display P3)', false, (v) => {
@@ -970,10 +983,11 @@
       const t = viewer.st.tool;
       Object.entries(toolBtns).forEach(([k, b]) => b.classList.toggle('on', k === t));
       toolPane.innerHTML = '';
-      toolPane.classList.toggle('hidden', !['crop', 'spot', 'mask', 'wb'].includes(t));
+      toolPane.classList.toggle('hidden', !['crop', 'spot', 'mask', 'wb', 'lf'].includes(t));
       if (t === 'crop') buildCropPane();
       else if (t === 'spot') buildSpotPane();
       else if (t === 'mask') buildMaskPane();
+      else if (t === 'lf') toolPane.append(h('h4', null, icon('crosshairs'), 'Click to Focus'), h('div', { class: 'muted' }, 'Click the thing in the photo that should be sharp. Press Esc to cancel.'));
       else if (t === 'wb') toolPane.append(h('h4', null, icon('eye-dropper'), 'White Balance Selector'), h('div', { class: 'muted' }, 'Click a neutral (grey or white) area in the photo. Press W or Esc to cancel.'));
     }
     let cropAngleSl = null;
@@ -1309,7 +1323,7 @@
     }
 
     function setPhoto(p) {
-      if (photo && p !== photo) prevPhotoId = photo.id;
+      if (photo && p !== photo) { prevPhotoId = photo.id; hoverToken++; navPreview = null; }      // a preset's hover preview belongs to the photo it was made from
       photo = p;
       nameEl.textContent = p ? Cat.displayName(p) : 'No photo selected';
       lensStatus();

@@ -762,18 +762,21 @@ test('Lytro light-field files: a made-up file is read, developed in colour, and 
     const askDone = (m) => new Promise((res) => { wk.onmessage = (e) => { if (e.data.progress == null) res(e.data); }; wk.postMessage(m); });
     const allIn = await askDone({ id: 5, op: 'render', key: 'k', focus: 16, aperture: 1, scale: 4, mode: 1 });
     const depthMap = await askDone({ id: 6, op: 'render', key: 'k', focus: 0, aperture: 1, scale: 4, mode: 2 });
+    // click to focus: the depth at the red-to-blue edge, which the made-up scene has in focus
+    const spot = await askDone({ id: 7, op: 'depthAt', key: 'k', x: 0.5, y: 0.5 });
     const bad = await ask({ id: 4, op: 'render', key: 'other', focus: 0, aperture: 1, scale: 4, bytes: new Uint8Array(200) });
     wk.terminate();
     const at = (im, fx, fy) => { const i = (Math.round(im.height * fy) * im.width + Math.round(im.width * fx)) * 4; return [im.rgba[i], im.rgba[i + 1], im.rgba[i + 2]]; };
     // how many pixels the red-to-blue change takes along the middle row
     const edge = (im) => { const y = im.height >> 1; let a = -1, b = -1; for (let x = 0; x < im.width; x++) { const i = (y * im.width + x) * 4, d = im.rgba[i] - im.rgba[i + 2]; if (a < 0 && d < 100) a = x; if (d < -100) { b = x; break; } } return b - a; };
-    return { need: !!first.need, size: sharp.width + 'x' + sharp.height, left: at(sharp, 0.25, 0.5), right: at(sharp, 0.75, 0.5), edgeSharp: edge(sharp), edgeSoft: edge(soft), edgeAll: allIn.error ? -99 : edge(allIn), allSize: allIn.width + 'x' + allIn.height, depthSize: depthMap.error || (depthMap.width + 'x' + depthMap.height), depthGrey: depthMap.rgba ? depthMap.rgba[0] === depthMap.rgba[1] && depthMap.rgba[1] === depthMap.rgba[2] : false, info: sharp.info, bad: bad.error || '', app: !!(PJ.Lytro && PJ.Lytro.is('IMG_0001.LFR') && !PJ.Lytro.is('a.jpg')), raw: PJ.Decode.isRaw('x.lfr') };
+    return { need: !!first.need, size: sharp.width + 'x' + sharp.height, left: at(sharp, 0.25, 0.5), right: at(sharp, 0.75, 0.5), edgeSharp: edge(sharp), edgeSoft: edge(soft), edgeAll: allIn.error ? -99 : edge(allIn), allSize: allIn.width + 'x' + allIn.height, depthSize: depthMap.error || (depthMap.width + 'x' + depthMap.height), depthGrey: depthMap.rgba ? depthMap.rgba[0] === depthMap.rgba[1] && depthMap.rgba[1] === depthMap.rgba[2] : false, spot: spot.slope, info: sharp.info, bad: bad.error || '', app: !!(PJ.Lytro && PJ.Lytro.is('IMG_0001.LFR') && !PJ.Lytro.is('a.jpg')), raw: PJ.Decode.isRaw('x.lfr') };
   });
   assert(r.need && r.size === '168x146', 'the worker must ask for the file once, and size the picture by its lenses: ' + JSON.stringify(r));
   assert(r.left[0] > 190 && r.left[2] < 130 && r.right[2] > 190 && r.right[0] < 130, 'colours: ' + JSON.stringify(r));
   assert(r.edgeSharp >= 0 && r.edgeSoft > r.edgeSharp + 6, 'refocusing must blur what was in focus: ' + JSON.stringify(r));
   assert(r.allSize === r.size && r.edgeAll >= 0 && r.edgeAll < r.edgeSoft - 6, 'all in focus must find the scene\'s own depth, whatever the focus slider says: ' + JSON.stringify(r));
   assert(r.depthSize === r.size && r.depthGrey, 'the depth map: ' + JSON.stringify(r));
+  assert(typeof r.spot === 'number' && Math.abs(r.spot) < 2.5, 'click to focus must find the in-focus edge near 0: ' + JSON.stringify(r));
   assert(r.info.model === 'ILLUM' && r.info.iso === 200 && r.info.captureTime === '2014-06-02T01:58:06' && /not a Lytro/.test(r.bad) && r.app && r.raw, JSON.stringify(r));
   return `edge ${r.edgeSharp} px in focus, ${r.edgeSoft} px refocused, ${r.edgeAll} px all in focus`;
 });

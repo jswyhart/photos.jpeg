@@ -257,6 +257,9 @@ select { padding: 4px 6px; }
 .cell .ci { flex: 1; position: relative; min-height: 0; }
 .cell .ci img { position: absolute; inset: 0; margin: auto; max-width: calc(100% - 20px); max-height: calc(100% - 14px); object-fit: contain; box-shadow: 0 2px 8px rgba(0,0,0,.6); background: #111; }
 .cell .ci .ph { position: absolute; inset: 0; display: grid; place-items: center; color: #4b4e56; font-size: 26px; }
+/* a file that could not be opened */
+.cell .ci .ph.bad { color: #b0803c; align-content: center; gap: 4px; }
+.cell .ci .ph.bad span { font-size: 10.5px; color: var(--muted); }
 .cell .cb { display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px; font-size: 10.5px; color: var(--muted); }
 .cell .cb .stars { color: #d9d9d9; letter-spacing: 1px; font-size: 9.5px; }
 .cell .cb .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }

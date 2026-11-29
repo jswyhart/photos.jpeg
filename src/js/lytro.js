@@ -50,7 +50,18 @@
       exif: { make: i.make, model: i.model, iso: i.iso, exposureTime: i.exposureTime, fNumber: i.fNumber, focalLength: i.focalLength, captureTime: i.captureTime, orientation: 1 }
     };
   }
+  /**
+   * The focus slider value at which the thing at (x, y) — fractions of the picture's width and height — is sharp.
+   * Needs the photo's depth, which the worker works out the first time (a few seconds; progress is shown).
+   */
+  async function focusAt(photo, x, y, getBytes) {
+    const job = { op: 'depthAt', key: photo.path, x, y };
+    let r = await post(job);
+    if (r.need) { const bytes = await getBytes(); const copy = bytes.slice(); r = await post(Object.assign({ bytes: copy }, job), [copy.buffer]); }
+    if (r.need || r.slope == null) throw new Error('The depth of this photo could not be worked out');
+    return Math.max(-100, Math.min(100, Math.round(r.slope / SLOPE)));
+  }
   function drop() { if (worker) worker.postMessage({ op: 'drop' }); }
 
-  global.PJ.Lytro = { is, sig, lf, develop, drop, EXT };
+  global.PJ.Lytro = { is, sig, lf, develop, focusAt, drop, EXT };
 })(window);

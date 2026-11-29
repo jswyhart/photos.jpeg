@@ -31,6 +31,7 @@
  * rays are laid down at that lens's own depth instead of one focus for all.
  *
  * in:  { id, op: 'render', key, bytes?: Uint8Array, focus, aperture, scale, mode: 0 focused | 1 all in focus | 2 the depth map }
+ *      { id, op: 'depthAt', key, bytes?, x, y } → { id, slope }: the focus at which the spot (fractions of the picture) is sharp
  * out: { id, need: true } when the file's bytes are wanted (not held for key),
  *      { id, width, height, rgba: Uint8ClampedArray, info } or { id, error }
  * The last file's decoded sensor data is kept, so moving the focus is quick.
@@ -312,6 +313,15 @@ if (typeof self !== 'undefined' && typeof window === 'undefined' && typeof self.
         if (!m.bytes) { self.postMessage({ id: m.id, need: true }); return; }
         held = null;
         held = { key: m.key, state: prepare(m.bytes) };
+      }
+      if (m.op === 'depthAt') {
+        // the depth at one spot: the middle value of a small neighbourhood of the fine depth, so a single stray place does not decide
+        const S0 = held.state, D = depth(S0, (p) => self.postMessage({ id: m.id, progress: p }));
+        const cx = Math.max(0, Math.min(D.w - 1, Math.round(m.x * D.w))), cy = Math.max(0, Math.min(D.h - 1, Math.round(m.y * D.h))), vals = [];
+        for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const x = cx + dx, y = cy + dy; if (x >= 0 && y >= 0 && x < D.w && y < D.h) vals.push(D.data[y * D.w + x]); }
+        vals.sort((a, b) => a - b);
+        self.postMessage({ id: m.id, slope: vals[vals.length >> 1] });
+        return;
       }
       const S = held.state, scale = +m.scale || 4, mode = m.mode | 0;
       if (mode && !S.depth) depth(S, (p) => self.postMessage({ id: m.id, progress: p }));

@@ -743,7 +743,7 @@
       root.classList.remove('cur-crosshair', 'cur-grab', 'cur-grabbing', 'cur-zoom', 'cur-none', 'cur-picker');
       if (drag && drag.kind === 'pan') root.classList.add('cur-grabbing');
       else if (spaceDown) root.classList.add('cur-grab');
-      else if (st.tool === 'wb') root.classList.add('cur-picker');
+      else if (st.tool === 'wb' || st.tool === 'lf') root.classList.add('cur-picker');
       else if (st.tool === 'spot' || (st.tool === 'mask' && st.maskCreate)) root.classList.add('cur-crosshair');
       else if (st.tool === 'mask' && activeMask() && activeMask().type === 'brush') root.classList.add('cur-none');
       else if (st.tool === 'none' && st.zoom !== 'fit') root.classList.add('cur-grab');
@@ -833,6 +833,19 @@
           if (hs[1] < 0.06) PJ.UI.toast('That spot is close to grey: pick somewhere with more colour', 'circle-info');
           else cb(Math.round(hs[0] * 360));
         }
+        return;
+      }
+      if (st.tool === 'lf') {
+        // a light-field photo: focus on what was clicked (js/lytro.js looks its depth up)
+        const photo = st.photo;
+        try {
+          const at = await E.sourcePoint(photo, photo.settings, fo[0], fo[1]);
+          if (at && PJ.Lytro) {
+            const f = await PJ.Lytro.focusAt(photo, at[0], at[1], () => PJ.API.readFile(photo.path));
+            if (photo === st.photo) { photo.settings.lf.focus = f; photo.settings.lf.mode = 0; Cat.commit(photo, 'Light field: focus on the clicked spot'); update('commit'); events.emit('settings'); }
+          }
+        } catch (e) { events.emit('error', e); }
+        events.emit('toolDone', 'lf');
         return;
       }
       if (st.tool === 'wb') {

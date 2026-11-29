@@ -466,7 +466,9 @@
     function cellFor(p, i) {
       const sel = app.isSelected(p.id), act = app.activeId() === p.id;
       const src = thumbSrc(p);
-      const img = src ? h('img', { src, draggable: 'false', loading: 'lazy' }) : h('div', { class: 'ph' }, icon(p.missing ? 'triangle-exclamation' : 'image'));
+      const img = src ? h('img', { src, draggable: 'false', loading: 'lazy' })
+        : h('div', { class: 'ph' + (p._unreadable ? ' bad' : ''), title: p.missing ? 'The file is no longer where it was' : p._unreadable ? 'This file could not be opened: ' + p._unreadable + '\nRight-click the folder → Refresh to try again.' : '' },
+          icon(p.missing || p._unreadable ? 'triangle-exclamation' : 'image'), p._unreadable && !p.missing ? h('span', null, 'Cannot open') : null);
       if (src) img.onerror = () => { img.replaceWith(h('div', { class: 'ph' }, icon('image'))); E.queueThumb(p); };
       const badges = h('div', { class: 'badges' },
         p.stack && stackCounts.get(p.stack) > 1 ? h('span', {
@@ -764,7 +766,7 @@
           h('button', { class: 'btn primary', onclick: () => app.importFiles() }, icon('file-import'), 'Import Photos…'),
           h('button', { class: 'btn', onclick: () => app.importFolder() }, icon('folder-plus'), 'Import Folder…')),
         h('div', { class: 'fmt-chips' }, ['JPEG', 'PNG', 'WebP', 'AVIF', 'TIFF'].map(f => h('span', null, f)),
-          ['NEF', 'CR2', 'CR3', 'ARW', 'DNG', 'RAF', 'ORF', 'RW2', 'PEF', 'GPR'].map(f => h('span', { class: 'raw' }, f))),
+          ['NEF', 'CR2', 'CR3', 'ARW', 'DNG', 'RAF', 'ORF', 'RW2', 'PEF', 'GPR', 'LFR'].map(f => h('span', { class: 'raw', title: f === 'LFR' ? 'Lytro light-field photos' : '' }, f))),
         h('p', { class: 'muted', style: { marginTop: '14px', marginBottom: 0, fontSize: '11px' } }, 'Tip: drag & drop files or folders anywhere in the window.'));
     }
 
