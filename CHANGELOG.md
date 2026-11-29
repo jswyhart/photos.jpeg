@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 2.5.0
 
 **New**
 - Updates are shown inside the app: a chip at the top when a newer version exists, what is new in it, the download's progress, and on Windows the choice to install now or when the app is closed next. Preferences → Updates turns the daily check off; a version can be skipped
