@@ -42,7 +42,7 @@ class Storage(private val context: Context) {
             "face_recognition_sface_2021dec.onnx" to (38696353L to "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79")
         )
         const val MODEL_BASE = "https://raw.githubusercontent.com/jswyhart/photos.jpeg/main/src/vendor/ml/"
-        val WRITABLE = setOf("jpg", "jpeg", "png", "webp", "tif", "tiff", "jxl", "dng", "json", "mp4", "mov", "cube", "xmp", "txt")
+        val WRITABLE = setOf("jpg", "jpeg", "png", "webp", "tif", "tiff", "jxl", "dng", "psd", "json", "mp4", "mov", "cube", "xmp", "txt")
         val TEXT_EXT = setOf("json", "cube", "xmp", "txt")
         const val CHUNK = 8L shl 20
         const val MEDIASTORE = "mediastore:"
@@ -478,6 +478,7 @@ class Storage(private val context: Context) {
     private fun mimeFor(name: String): String = when (ext(name)) {
         "jpg", "jpeg", "jpe", "jfif" -> "image/jpeg"
         "tif", "tiff" -> "image/tiff"
+        "psd" -> "image/vnd.adobe.photoshop"
         "json" -> "application/json"
         "cube", "txt" -> "text/plain"
         "xmp" -> "application/rdf+xml"

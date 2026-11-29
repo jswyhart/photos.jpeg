@@ -1166,6 +1166,213 @@ test('AI fill and the best-quality upscaler: the fill model takes a thing out of
   return `filled to ${f.join(', ')}; enlarged to ${r.up[0]} × ${r.up[1]} on ${r.backend === 'webgpu' ? 'the graphics card' : 'the processor'}`;
 });
 
+test('layers: folders, clipping, the graphics-card compositor in 16 bits, curves, levels, hue/saturation and gradient fills', async () => {
+  const r = await page(async () => {
+    const App = PJ.App, Cat = PJ.Catalog, L = App.layers, LY = PJ.Layers, out = {}, had = Cat.state.comps.length;
+    out.gl = PJ.LayerGL.available();
+    if (!out.gl) return { skipped: 'the graphics card cannot put layers together here' };
+    App.setModule('layers');
+    L.open(L.addDoc('Folders test', 400, 300, '#ffffff'));
+    const px = (x, y) => { L.draw(); return Array.from(L.preview().getContext('2d', { willReadFrequently: true }).getImageData(x, y, 1, 1).data.slice(0, 3)); };
+    L.addPaint('Blue'); L.fillWith('#2050c0');
+    const g = L.addGroup(false), red = L.addPaint('Red');
+    out.inGroup = red.parent === g.id;
+    L.selectRect(100, 100, 100, 100); L.fillWith('#ff0000'); L.deselect();
+    out.order = L.doc.layers.map(l => l.name).join(',');
+    out.red = px(150, 150); g.opacity = 50; out.half = px(150, 150); g.opacity = 100;
+    g.visible = false; out.hidden = px(150, 150); g.visible = true;
+    const green = L.addPaint('Green'); L.fillWith('#00ff00'); out.unclipped = px(50, 50);
+    L.toggleClip(green); out.clipIn = px(150, 150); out.clipOut = px(50, 50);
+    g.blend = 'multiply'; out.groupMultiply = px(150, 150); g.blend = 'pass';
+    green.blend = 'linear-burn'; out.linearBurn = px(150, 150); green.blend = 'source-over';
+    // the 2D canvas alone still draws the plain things
+    const c2 = new OffscreenCanvas(400, 300); LY.compose(c2, L.doc, 1, (l) => L.pixOf(l), L.maskOf, { canvas2d: true });
+    out.canvas2d = Array.from(c2.getContext('2d').getImageData(50, 50, 1, 1).data.slice(0, 3));
+    L.commit('x'); L.select(g.id); await L.mergeDown();
+    out.merged = L.doc.layers.map(l => l.type + ':' + l.name).join(','); out.afterMerge = [px(150, 150), px(50, 50)];
+    // adjustments on a ramp from black to white
+    L.open(L.addDoc('Adjust test', 512, 64, '#000000'));
+    const ramp = L.addFill(true); ramp.grad.a = [0, 0.5]; ramp.grad.b = [1, 0.5]; ramp.grad.stops[0].color = '#000000'; ramp.grad.stops[1].color = '#ffffff';
+    out.ramp = [px(0, 32)[0], px(128, 32)[0], px(256, 32)[0], px(511, 32)[0]];
+    const cv = L.addAdjust(L.ADJUSTS.curves()); cv.curves.rgb = [[0, 0], [0.5, 0.25], [1, 1]]; out.curve = [px(256, 32)[0], px(511, 32)[0]];
+    cv.curves.r = [[0, 1], [1, 1]]; out.curveRed = px(256, 32); cv.visible = false;
+    const lv = L.addAdjust(L.ADJUSTS.levels()); lv.levels.rgb = { inB: 64, inW: 192, gamma: 1, outB: 0, outW: 255 }; out.levels = [px(128, 32)[0], px(256, 32)[0], px(384, 32)[0]];
+    L.autoLevels(lv); out.auto = [lv.levels.rgb.inB, lv.levels.rgb.inW]; lv.visible = false;
+    const fill = L.addFill(); fill.color = '#ff0000';
+    const hs = L.addAdjust(L.ADJUSTS.huesat()); hs.hs.all = { h: 120, s: 0, l: 0 }; out.hue = px(100, 32);
+    hs.hs.all = { h: 0, s: 0, l: 0 }; hs.hs.red = { h: 0, s: -100, l: 0 }; out.redsGrey = px(100, 32);
+    hs.hs.red = { h: 0, s: 0, l: 0 }; hs.hs.blue = { h: 90, s: 0, l: 0 }; out.bluesOnly = px(100, 32);
+    L.select(ramp.id); L.gradientFromTo([100, 10], [300, 10]); out.dragged = [ramp.grad.a[0], ramp.grad.b[0]].map(v => +v.toFixed(3));
+    // 16 bits: a soft ramp over a wide picture keeps more steps than 8 bits can hold, and is written piece by piece
+    L.open(L.addDoc('Deep', 6000, 300, '#000000'));
+    const soft = L.addFill(true); soft.grad.a = [0, 0.5]; soft.grad.b = [1, 0.5]; soft.grad.stops[0].color = '#202020'; soft.grad.stops[1].color = '#505050';
+    const deep = await L.rasterize(L.doc, null, null, null, undefined, true), seen = new Set();
+    for (let x = 0; x < 6000; x++) seen.add(deep.data[(150 * 6000 + x) * 4]);
+    out.deep = [deep.width, deep.height, seen.size, deep.data[(150 * 6000 + 10) * 4] < deep.data[(150 * 6000 + 5990) * 4]];
+    const flat = await L.rasterize(L.doc, null), fd = flat.getContext('2d').getImageData(0, 150, 6000, 1).data, s8 = new Set();
+    for (let x = 0; x < 6000; x++) s8.add(fd[x * 4]);
+    out.flat = [flat.width, s8.size, fd[4090 * 4] <= fd[4100 * 4]];
+    Cat.state.comps.length = had; L.open(Cat.state.comps[0] || null); await Cat.save(); App.runCommand('library');
+    return out;
+  });
+  if (r.skipped) return 'skipped (' + r.skipped + ')';
+  const is = (a, b, t) => a.every((v, i) => Math.abs(v - b[i]) <= (t || 3));
+  assert(r.inGroup && r.order === 'Blue,Red,Group 1', 'a new layer goes into the selected folder, below its row: ' + JSON.stringify(r));
+  assert(is(r.red, [255, 0, 0]) && is(r.half, [143, 40, 96]) && is(r.hidden, [32, 80, 192]), 'a folder\'s opacity and visibility act on what it holds: ' + JSON.stringify(r));
+  assert(is(r.unclipped, [0, 255, 0]) && is(r.clipIn, [0, 255, 0]) && is(r.clipOut, [32, 80, 192]), 'a clipped layer shows only where the layer below it shows: ' + JSON.stringify(r));
+  assert(is(r.groupMultiply, [0, 80, 0]) && is(r.linearBurn, [0, 0, 0]) && is(r.canvas2d, [0, 255, 0]), 'blend modes of a folder and a clipped layer; the 2D canvas alone: ' + JSON.stringify(r));
+  assert(r.merged === 'paint:Blue,paint:Group 1' && is(r.afterMerge[0], [0, 255, 0]) && is(r.afterMerge[1], [32, 80, 192]), 'merging a folder: ' + JSON.stringify(r));
+  assert(is(r.ramp, [0, 64, 128, 255]) && is([r.curve[0]], [64]) && r.curve[1] >= 253 && is(r.curveRed, [255, 64, 64]), 'curves: ' + JSON.stringify(r));
+  assert(is(r.levels, [0, 127, 255], 4) && r.auto[0] === 0 && r.auto[1] === 255, 'levels: ' + JSON.stringify(r));
+  assert(is(r.hue, [0, 255, 0], 6) && is(r.redsGrey, [128, 128, 128], 6) && is(r.bluesOnly, [255, 0, 0], 6), 'hue/saturation, for all colours and for one: ' + JSON.stringify(r));
+  assert(Math.abs(r.dragged[0] - 0.195) < 0.01 && Math.abs(r.dragged[1] - 0.586) < 0.01, 'the gradient tool sets a gradient layer\'s ends: ' + JSON.stringify(r.dragged));
+  assert(r.deep[0] === 6000 && r.deep[2] > 600 && r.deep[3] && r.flat[0] === 6000 && r.flat[1] < 60 && r.flat[2], '16 bits keep the steps 8 bits cannot: ' + JSON.stringify([r.deep, r.flat]));
+  return `${r.deep[2]} levels across a soft ramp in 16 bits, ${r.flat[1]} in 8`;
+});
+
+test('layers: free transform, distort and warp; retouch brushes; the pen; guides and snapping; text boxes; brush tips and pen pressure', async () => {
+  const r = await page(async () => {
+    const App = PJ.App, Cat = PJ.Catalog, L = App.layers, LY = PJ.Layers, out = {}, had = Cat.state.comps.length;
+    App.setModule('layers');
+    L.open(L.addDoc('Tools 2', 400, 300, '#ffffff'));
+    const px = (x, y) => { L.draw(); return Array.from(L.preview().getContext('2d', { willReadFrequently: true }).getImageData(x, y, 1, 1).data.slice(0, 3)); };
+    const p = L.addPaint('Sq'); L.selectRect(100, 100, 100, 100); L.fillWith('#ff0000'); L.deselect();
+    L.beginTransform(); p.stretch = 2; out.stretched = [px(20, 150), px(250, 150)];
+    L.cancelTransform(); out.cancelled = [px(20, 150), px(150, 150)];
+    L.beginTransform(); p.stretch = 2; await L.applyTransform(); out.applied = [px(20, 150), L.sel().type, L.history().labels.slice(-1)[0]]; L.undo();
+    L.beginTransform(); L.transformMode('distort'); const t = L.transform(); t.quad[1] = [400, 100]; t.quad[2] = [400, 200]; await L.applyTransform();
+    // the right edge pulled in to a third of its height: the square (a quarter to a half across) lands around x = 200…300, and is lower than it was tall
+    out.distorted = [L.sel().type, px(257, 150), px(150, 150), px(257, 105), L.history().labels.slice(-1)[0]]; L.undo();
+    L.beginTransform(); L.transformMode('warp'); const gr = L.transform().grid; for (let i = 0; i < 16; i++) gr[i] = [gr[i][0], gr[i][1] + 40 * Math.sin(i % 4 / 3 * Math.PI)]; await L.applyTransform();
+    out.warped = [L.sel().type, px(150, 110), px(150, 220), L.history().labels.slice(-1)[0]]; L.undo();
+    out.homography = LY.homography([[0, 0], [400, 100], [400, 200], [0, 300]])(1, 1).map(Math.round);
+    // retouching
+    L.select(p.id); L.brush.size = 60; L.brush.hard = 50; L.retouch.strength = 100;
+    L.retouchStroke([[200, 110], [200, 190]], 'blur'); out.blurred = [px(197, 150), px(203, 150), px(150, 150)]; L.undo();
+    L.retouch.strength = 80; L.smudgeStroke([[150, 150], [240, 150], [300, 150]]); out.smudged = [px(215, 150), px(350, 150)]; L.undo();
+    const grey = L.addFill(); grey.color = '#808080'; L.retouch.strength = 100;
+    L.dodgeStroke([[50, 50], [100, 50]], false); out.dodge = [L.sel().name, L.sel().blend, px(75, 50)[0], px(300, 250)[0]];
+    L.dodgeStroke([[50, 250], [100, 250]], true); out.burn = [L.doc.layers.filter(l => l.db).length, px(75, 250)[0]];
+    // the pen
+    L.open(L.addDoc('Pen', 400, 300, '#ffffff')); L.addPaint('P'); L.setTool('pen');
+    L.setPath({ closed: true, pts: [{ x: 100, y: 100 }, { x: 300, y: 100 }, { x: 300, y: 200 }, { x: 100, y: 200 }] });
+    L.pathToSelection('new'); out.pathBox = L.selectionBox(); L.deselect();
+    L.setPath({ closed: true, pts: [{ x: 200, y: 20, ix: 120, iy: 20, ox: 280, oy: 20 }, { x: 200, y: 90, ix: 280, iy: 90, ox: 120, oy: 90 }] });
+    L.setColors('#0000ff', '#ffffff'); L.paintPath(true); out.curveFill = [px(200, 55), px(145, 55), px(100, 55)];
+    L.brush.size = 6; L.setPath({ closed: false, pts: [{ x: 20, y: 250 }, { x: 380, y: 250 }] }); L.setColors('#00aa00', '#ffffff'); L.paintPath(false); out.pathStroke = [px(200, 250), px(200, 262)];
+    L.setPath(null); L.setTool('move');
+    // guides and snapping
+    L.setViewOpt('snap', true); L.addGuide('x', 300); out.snap = [L.snapTo(303, 'x'), L.snapTo(350, 'x'), L.snapTo(398, 'x'), L.snapTo(2, 'y')]; out.guides = L.doc.guides.length; L.undo(); out.guidesUndone = L.doc.guides.length;
+    // a text box wraps its lines
+    const tx = L.addText([20, 20]); tx.text = 'The quick brown fox jumps over the lazy dog and keeps on running'; tx.size = 30;
+    out.oneLine = LY.textLines(tx).length; tx.box = 300; const lines = LY.textLines(tx); out.wrapped = [lines.length, lines.every(x => x.s.length > 0), LY.textSize(tx)[0]];
+    // tips and pressure
+    L.select(L.doc.layers[0].id); L.setColors('#000000', '#ffffff'); L.brush.size = 40; L.brush.hard = 80; L.brush.opacity = 100;
+    L.brush.tip = 'square'; L.strokeThrough([[40, 150], [360, 150]], false); out.square = [px(200, 168), px(200, 174)];
+    L.undo(); L.brush.tip = 'round'; L.brush.pressure = 'size'; L.strokeThrough([[40, 150, 1], [360, 150, 0.1]], false); out.taper = [px(60, 166), px(340, 166), px(340, 150)];
+    L.undo(); L.brush.pressure = 'opacity'; L.strokeThrough([[40, 150, 1], [360, 150, 0.1]], false); out.fade = [px(60, 150)[0], px(345, 150)[0]];
+    L.brush.pressure = 'size'; out.pen = [L.pressureOf({ pointerType: 'pen', pressure: 0.3 }), L.pressureOf({ pointerType: 'mouse', pressure: 0.5 })];
+    Cat.state.comps.length = had; L.open(Cat.state.comps[0] || null); await Cat.save(); App.runCommand('library');
+    return out;
+  });
+  const is = (a, b, t) => a.every((v, i) => Math.abs(v - b[i]) <= (t || 6)), red = [255, 0, 0], white = [255, 255, 255];
+  assert(is(r.stretched[0], red) && is(r.stretched[1], white) && is(r.cancelled[0], white) && is(r.cancelled[1], red) && is(r.applied[0], red) && r.applied[1] === 'paint' && r.applied[2] === 'Free transform', 'free transform: stretch, cancel, apply: ' + JSON.stringify(r));
+  assert(r.distorted[0] === 'paint' && is(r.distorted[1], red) && is(r.distorted[2], white) && is(r.distorted[3], white) && r.distorted[4] === 'Distort' && r.homography[0] === 400 && r.homography[1] === 200, 'distort: ' + JSON.stringify(r));
+  assert(r.warped[0] === 'paint' && is(r.warped[1], white) && is(r.warped[2], red) && r.warped[3] === 'Warp', 'warp: ' + JSON.stringify(r.warped));
+  assert(r.blurred[0][1] > 30 && r.blurred[0][1] < 128 && r.blurred[1][1] > 128 && r.blurred[1][1] < 240 && is(r.blurred[2], red) && is(r.smudged[0], red, 40) && is(r.smudged[1], white), 'blur and smudge brushes: ' + JSON.stringify(r));
+  assert(r.dodge[0] === 'Dodge & burn' && r.dodge[1] === 'soft-light' && r.dodge[2] > 140 && Math.abs(r.dodge[3] - 128) < 3 && r.burn[0] === 1 && r.burn[1] < 110, 'dodge and burn on a layer of their own: ' + JSON.stringify(r));
+  assert(r.pathBox && is(r.pathBox, [100, 100, 200, 100], 2) && is(r.curveFill[0], [0, 0, 255]) && is(r.curveFill[1], [0, 0, 255]) && is(r.curveFill[2], white) && is(r.pathStroke[0], [0, 170, 0]) && is(r.pathStroke[1], white), 'pen paths: ' + JSON.stringify(r));
+  assert(r.snap[0] === 300 && r.snap[1] === 350 && r.snap[2] === 400 && r.snap[3] === 0 && r.guides === 1 && r.guidesUndone === 0, 'guides and snapping: ' + JSON.stringify(r));
+  assert(r.oneLine === 1 && r.wrapped[0] >= 3 && r.wrapped[1] && r.wrapped[2] === 300, 'a text box: ' + JSON.stringify(r));
+  assert(is(r.square[0], [0, 0, 0]) && is(r.square[1], white) && r.taper[0][0] < 200 && is(r.taper[1], white) && is(r.taper[2], [0, 0, 0], 40) && r.fade[0] < 10 && r.fade[1] > 40 && r.pen[0] === 0.3 && r.pen[1] === 1, 'brush tips and pressure: ' + JSON.stringify(r));
+});
+
+test('layers: Photoshop files — written with layers, folders, masks and adjustments; read back the same', async () => {
+  const r = await page(async (dir) => {
+    const App = PJ.App, Cat = PJ.Catalog, L = App.layers, out = {}, had = Cat.state.comps.length;
+    App.setModule('layers');
+    L.open(L.addDoc('PSD test', 400, 300, '#ffffff'));
+    const px = (x, y) => { L.draw(); return Array.from(L.preview().getContext('2d', { willReadFrequently: true }).getImageData(x, y, 1, 1).data.slice(0, 3)); };
+    L.addPaint('Blue'); L.fillWith('#2050c0');
+    const g = L.addGroup(false); g.name = 'Things'; g.opacity = 80;
+    L.addPaint('Red square'); L.selectRect(100, 100, 100, 100); L.fillWith('#ff0000'); L.deselect();
+    const grn = L.addPaint('Green half'); L.fillWith('#00c000'); L.selectRect(200, 0, 200, 300); L.addMask(grn, true); L.deselect(); grn.blend = 'multiply';
+    const cv = L.addAdjust(L.ADJUSTS.curves()); cv.curves.rgb = [[0, 0], [0.5, 0.6], [1, 1]]; cv.curves.r = [[0, 0.1], [1, 1]];
+    const lv = L.addAdjust(L.ADJUSTS.levels()); lv.levels.rgb = { inB: 10, inW: 240, gamma: 1.2, outB: 0, outW: 255 };
+    const hs = L.addAdjust(L.ADJUSTS.huesat()); hs.hs.all = { h: 10, s: -20, l: 0 }; hs.hs.blue = { h: -30, s: 0, l: 0 };
+    const top = L.addPaint('Dot'); L.selectRect(300, 220, 60, 40); L.fillWith('#ffff00'); L.deselect(); top.opacity = 50; L.toggleClip(top); L.commit('built');
+    const sig = () => L.doc.layers.map(l => l.type[0] + ':' + l.name + (l.parent ? '<' : '') + (l.clip ? '*' : '') + (l.mask ? 'm' : '') + (l.blend && l.blend !== 'source-over' ? '(' + l.blend + ')' : '') + (l.opacity !== 100 ? l.opacity : ''));
+    const spots = () => [px(150, 150), px(300, 150), px(50, 250), px(330, 240)];
+    out.made = sig(); out.before = spots();
+    const e = await L.exportTo({ folder: dir, name: 'layers-suite-psd', format: 'psd', conflict: 'overwrite' });
+    const bytes = new Uint8Array(await PJ.API.readFile(e.path));
+    out.head = String.fromCharCode(...bytes.slice(0, 4)); out.size = bytes.length;
+    const parsed = await PJ.PSD.read(bytes);
+    out.records = parsed.layers.map(x => x.kind + ':' + (x.name || '')).join(','); out.whole = [parsed.width, parsed.height, Array.from(parsed.composite.slice((150 * 400 + 150) * 4, (150 * 400 + 150) * 4 + 3))];
+    const back = await L.importPsd(bytes, 'layers-suite-psd.psd'); L.doc.bg = '#ffffff';
+    out.notes = back.notes; out.read = sig(); out.after = spots();
+    const c2 = L.doc.layers.find(l => l.kind === 'curves'), l2 = L.doc.layers.find(l => l.kind === 'levels'), h2 = L.doc.layers.find(l => l.kind === 'huesat');
+    out.kept = [c2 && c2.curves.rgb.length, c2 && +c2.curves.r[0][1].toFixed(2), l2 && l2.levels.rgb.inB, l2 && l2.levels.rgb.gamma, h2 && h2.hs.all.h, h2 && h2.hs.blue.h];
+    // rows of every kind survive packing
+    const rows = [new Uint8Array(300).fill(7), Uint8Array.from({ length: 300 }, (_, i) => i % 251), Uint8Array.from({ length: 300 }, (_, i) => (i >> 3) % 2 ? 9 : i % 256)];
+    out.pack = rows.map(row => { const pk = PJ.PSD.packChannel(row, 0, 1, 300, 1), o = new Uint8Array(300); PJ.PSD._test.unpackRow(pk, 4, pk[2] << 8 | pk[3], o, 0, 300); return o.every((v, i) => v === row[i]) ? pk.length : -1; });
+    Cat.state.comps.length = had; L.open(Cat.state.comps[0] || null); await Cat.save(); App.runCommand('library');
+    return out;
+  }, outDir);
+  const is = (a, b, t) => a.every((v, i) => Math.abs(v - b[i]) <= (t || 2));
+  assert(r.head === '8BPS' && r.size > 1000 && r.whole[0] === 400 && r.whole[1] === 300 && is(r.whole[2], r.before[0]), 'the file and the whole picture in it: ' + JSON.stringify(r));
+  assert(r.records === 'layer:Blue,end:</Layer group>,layer:Red square,layer:Green half,adjust:Curves,adjust:Levels,adjust:Hue / Saturation,layer:Dot,group:Things', 'the layers as the file lists them: ' + r.records);
+  assert(JSON.stringify(r.read) === JSON.stringify(r.made) && !r.notes.length, 'read back: the same layers, folders, masks, blend modes, opacity and clipping: ' + JSON.stringify([r.made, r.read, r.notes]));
+  assert(r.before.every((c, i) => is(c, r.after[i])), 'read back: the same picture: ' + JSON.stringify([r.before, r.after]));
+  assert(r.kept[0] === 3 && Math.abs(r.kept[1] - 0.1) < 0.01 && r.kept[2] === 10 && r.kept[3] === 1.2 && r.kept[4] === 10 && r.kept[5] === -30, 'adjustment layers keep their settings: ' + JSON.stringify(r.kept));
+  assert(r.pack.every(n => n > 0) && r.pack[0] < 20, 'packing rows: ' + JSON.stringify(r.pack));
+  return `${r.made.length} layers written and read back, ${(r.size / 1024).toFixed(0)} KB`;
+});
+
+test('layers: Select and Mask refines an edge; the large fill model and depth blur run here (when their files are installed)', async () => {
+  const r = await page(async () => {
+    const App = PJ.App, Cat = PJ.Catalog, L = App.layers, En = PJ.Enhance, out = {}, had = Cat.state.comps.length;
+    App.setModule('layers');
+    // a selection that stops three pixels short of an edge in the picture
+    const W = 100, N = W * W, a = new Float32Array(N), I = new Float32Array(N);
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { a[y * W + x] = x < 47 ? 1 : 0; I[y * W + x] = x < 50 ? 0.2 : 0.8; }
+    const at = (m, x) => +m[50 * W + x].toFixed(2), base = { shift: 0, smooth: 0, radius: 0, contrast: 0, feather: 0, brush: 20 };
+    const rad = L.refineSelection(a, I, W, W, null, Object.assign({}, base, { radius: 6 })); out.radius = [at(rad, 30), at(rad, 48), at(rad, 52)];
+    const sh = L.refineSelection(a, I, W, W, null, Object.assign({}, base, { shift: 5 })); out.shift = [at(sh, 49), at(sh, 58)];
+    const fe = L.refineSelection(a, I, W, W, null, Object.assign({}, base, { feather: 6 })); out.feather = [at(fe, 40), at(fe, 47), at(fe, 54)];
+    const same = L.refineSelection(a, I, W, W, null, base); out.untouched = same === a;
+    if (!En || !En.available()) { out.skipped = 'not offered on this platform'; return out; }
+    if ((await En.missing('inpaintHQ')).length || (await En.missing('depth')).length) { out.skipped = 'the model files are not installed'; return out; }
+    L.open(L.addDoc('AI 2', 400, 300, '#ffffff'));
+    const px = (x, y) => { L.draw(); return Array.from(L.preview().getContext('2d', { willReadFrequently: true }).getImageData(x, y, 1, 1).data.slice(0, 3)); };
+    L.addPaint(); L.fillWith('#2050c0'); L.selectRect(180, 130, 40, 40); L.fillWith('#ff0000'); L.deselect(); out.spot = px(200, 150);
+    L.selectRect(165, 115, 70, 70); await L.contentFill(null, null, 'lama'); L.deselect();
+    out.filled = px(200, 150); out.around = px(60, 60); out.label = L.history().labels.slice(-1)[0];
+    // depth: a made-up picture has no real depth, so only that an answer of the right shape comes back, and the blur draws
+    const img = new Uint8ClampedArray(64 * 48 * 4); for (let i = 0; i < 64 * 48; i++) { img[i * 4] = i % 64 * 4; img[i * 4 + 1] = 120; img[i * 4 + 2] = 200 - (i / 64 | 0) * 3; img[i * 4 + 3] = 255; }
+    const d = await En.depth({ width: 64, height: 48, data: img });
+    let lo = 1, hi = 0; for (const v of d.data) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    out.depth = [d.w > 100, d.h > 100, lo, hi, d.backend];
+    const D = new Float32Array(40 * 30); for (let i = 0; i < D.length; i++) D[i] = i % 40 < 20 ? 1 : 0;          // near on the left, far on the right
+    const src = new OffscreenCanvas(400, 300), sx = src.getContext('2d'); for (let x = 0; x < 400; x += 8) { sx.fillStyle = x % 16 ? '#fff' : '#000'; sx.fillRect(x, 0, 8, 300); }
+    const outc = new OffscreenCanvas(400, 300), ox = outc.getContext('2d', { willReadFrequently: true });
+    L.drawDepthBlur(ox, src, 400, 300, D, 40, 30, { focus: 1, range: 0.1, amount: 12 });
+    const g = (x) => ox.getImageData(x, 150, 1, 1).data[0];
+    out.blur = [g(84), g(92), g(324), g(332)];           // stripes stay black and white where it is near, and run together where it is far
+    En.release();
+    Cat.state.comps.length = had; L.open(Cat.state.comps[0] || null); await Cat.save(); App.runCommand('library');
+    return out;
+  });
+  assert(r.radius[0] === 1 && r.radius[1] > 0.3 && r.radius[2] < 0.1, 'Radius draws the edge to the picture\'s own: ' + JSON.stringify(r.radius));
+  assert(r.shift[0] > 0.9 && r.shift[1] < 0.1 && r.feather[0] > 0.8 && r.feather[1] > 0.3 && r.feather[1] < 0.7 && r.feather[2] < 0.2 && r.untouched, 'Shift edge and Feather: ' + JSON.stringify(r));
+  if (r.skipped) return 'the models: skipped (' + r.skipped + ')';
+  const f = r.filled;
+  assert(r.spot[0] > 240 && f[0] < 110 && f[2] > 130 && Math.abs(r.around[0] - 32) < 6 && r.label === 'AI fill', 'the large fill model takes the square away: ' + JSON.stringify(r));
+  assert(r.depth[0] && r.depth[1] && r.depth[2] === 0 && r.depth[3] === 1, 'the depth model answers with a map from far to near: ' + JSON.stringify(r.depth));
+  assert(Math.abs(r.blur[0] - r.blur[1]) > 200 && Math.abs(r.blur[2] - r.blur[3]) < 90, 'depth blur keeps what is near sharp and blurs what is far: ' + JSON.stringify(r.blur));
+  return `filled to ${f.join(', ')}; depth on ${r.depth[4] === 'webgpu' ? 'the graphics card' : 'the processor'}`;
+});
+
 test('updates: a newer release is shown with what is new, downloaded and checked; a download that does not match is refused', async () => {
   const base = `http://127.0.0.1:${+port + 2}`, sha = createHash('sha256').update(fakeSetup).digest('hex');
   const here = await page(() => PJ.API.appVersion);

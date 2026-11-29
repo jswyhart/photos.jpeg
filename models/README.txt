@@ -31,6 +31,21 @@ realesrgan-x4plus.onnx   (63.9 MB)
     (fp32, opset 17, any size; input 1×3×h×w in 0…1, output 1×3×4h×4w).
     Used for the export size "Enlarge 2× with AI upscaling (best quality, slow)".
 
+lama_fp32.onnx   (198 MB)   — not in this folder: a file of the "models-1" release
+    LaMa ("big-lama"), 512 × 512 — "Resolution-robust Large Mask Inpainting with Fourier Convolutions",
+    Suvorov et al. (Samsung AI Center and others), https://github.com/advimman/lama — Apache License 2.0.
+    The ONNX export of https://huggingface.co/Carve/LaMa-ONNX (lama_fp32.onnx), unchanged: inputs "image"
+    (1×3×512×512, RGB 0…1) and "mask" (1×1×512×512, 1 = to be made up), output 1×3×512×512 in 0…255.
+    Used for Layers → Content-Aware Fill (large AI model). A file in a repository may not exceed 100 MB,
+    so the app fetches this one from https://github.com/jswyhart/photos.jpeg/releases/tag/models-1.
+
+depth-anything-v2-small-fp16.onnx   (47.3 MB)   — not in this folder: a file of the "models-1" release
+    Depth Anything V2, Small — Yang et al., https://github.com/DepthAnything/Depth-Anything-V2 —
+    Apache License 2.0 (the Small model only; the larger ones are for non-commercial use and are not used).
+    onnx/model_fp16.onnx of https://huggingface.co/onnx-community/depth-anything-v2-small, unchanged but for
+    its name: input "pixel_values" (1×3×518×518, ImageNet-normalised), output "predicted_depth" (near = large).
+    Used for Layers → Image → Depth Blur.
+
 ort.webgpu.min.mjs, ort-wasm-simd-threaded.asyncify.mjs, ort-wasm-simd-threaded.asyncify.wasm   (28.9 MB)
     ONNX Runtime Web 1.31.1, the build that runs models on the graphics card through WebGPU —
     https://github.com/microsoft/onnxruntime — MIT licence (src/vendor/ml/onnxruntime-LICENSE.txt).

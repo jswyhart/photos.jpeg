@@ -4,12 +4,13 @@
 #   .\tests\run.ps1 -Filter export   only the tests whose name contains "export"
 #   .\tests\run.ps1 -Built       test the web files inside the build instead of src\
 #   .\tests\run.ps1 -Keep        leave the app open afterwards (to look at what a test did)
+#   .\tests\run.ps1 -Monitor 3   open the app's window on that monitor instead of where it would open
 #
 # The app is started on a scratch catalog in tests\.work — never on your real one — with test
 # photos and clips that are generated here. Put your own RAW files in tests\fixtures\raw to
 # have the RAW tests run on them too (that folder is not part of the repository).
 # Needs: a build of the app (windows\build.ps1), Node.js 22+, and ffmpeg in windows\tools for the video tests.
-param([string]$Filter = '', [switch]$Built, [switch]$Keep, [int]$Port = 9344)
+param([string]$Filter = '', [switch]$Built, [switch]$Keep, [int]$Port = 9344, [int]$Monitor = 0)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $work = Join-Path $PSScriptRoot '.work'
@@ -62,6 +63,19 @@ $models = Join-Path $root 'models'
 if (Test-Path $models) { New-Item -ItemType Directory (Join-Path $data 'models') -Force | Out-Null; Get-ChildItem $models -File | Where-Object { $_.Extension -notin '.txt', '.md' } | Copy-Item -Destination (Join-Path $data 'models') }
 
 # ---- the app, on the scratch catalog only ----
+# Put the app's window on another monitor (1 = the main one, 2, 3 … as Windows numbers them), so a test run does not cover what is being worked on.
+function Move-ToMonitor($proc, [int]$n) {
+    if ($n -lt 1) { return }
+    Add-Type -AssemblyName System.Windows.Forms
+    $scr = [System.Windows.Forms.Screen]::AllScreens | Where-Object { $_.DeviceName -match "DISPLAY$n$" } | Select-Object -First 1
+    if (-not $scr) { return }
+    if (-not ('PJWin' -as [type])) { Add-Type -Namespace '' -Name PJWin -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);' }
+    foreach ($i in 1..40) { $proc.Refresh(); if ($proc.MainWindowHandle -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 250 }
+    if ($proc.MainWindowHandle -eq [IntPtr]::Zero) { return }
+    $w = $scr.WorkingArea
+    [void][PJWin]::ShowWindow($proc.MainWindowHandle, 1)      # (a maximized window would not move)
+    [void][PJWin]::SetWindowPos($proc.MainWindowHandle, [IntPtr]::Zero, $w.X + 40, $w.Y + 40, [Math]::Min(1700, $w.Width - 80), [Math]::Min(1100, $w.Height - 80), 0x0014)   # no z-order change, not activated
+}
 function Start-App {
     $env:PJ_DATA_DIR = $data
     $env:PJ_WEB_ROOT = if ($Built) { $null } else { Join-Path $root 'src' }
@@ -69,6 +83,7 @@ function Start-App {
     $env:PJ_UPDATE_URL = "http://127.0.0.1:$($Port + 2)/update.json"
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$Port"
     $p = Start-Process $exe -PassThru
+    Move-ToMonitor $p $Monitor
     foreach ($i in 1..40) { Start-Sleep -Milliseconds 500; try { Invoke-WebRequest "http://127.0.0.1:$Port/json" -UseBasicParsing -TimeoutSec 2 | Out-Null; break } catch { } }
     Start-Sleep -Seconds 2
     return $p

@@ -25,7 +25,9 @@
     denoise: { file: 'nafnet-sidd-width32-h.onnx', scale: 1, mult: 16, tile: 512, halo: 24, name: 'AI noise reduction' },
     upscale: { file: 'realesr-general-x4v3.onnx', scale: 4, mult: 1, tile: 256, halo: 12, name: 'AI upscaling' },
     upscaleHQ: { file: 'realesrgan-x4plus.onnx', scale: 4, mult: 1, tile: 192, halo: 16, name: 'AI upscaling (best quality)' },
-    inpaint: { file: 'migan.onnx', name: 'AI fill' }
+    inpaint: { file: 'migan.onnx', name: 'AI fill' },
+    inpaintHQ: { file: 'lama_fp32.onnx', name: 'AI fill (large model)' },
+    depth: { file: 'depth-anything-v2-small-fp16.onnx', name: 'Depth' }
   };
   /** 'gpu' (the fast graphics card), 'igpu' (the power-saving one) or 'cpu'. */
   const device = () => Cat.pref('ai.device', 'gpu');
@@ -149,7 +151,8 @@
    * Fill a hole with the fill model. img: { width, height, data RGBA } (the model was made for 512 × 512);
    * hole: Uint8Array, 1 where the picture is to be made up. Resolves to { data: Uint8ClampedArray RGBA, backend, adapter, ms }.
    */
-  async function inpaint(img, hole) {
+  async function inpaint(img, hole, kind) {
+    if (kind === 'inpaintHQ') return inpaintLarge(img, hole);
     const W = img.width, H = img.height, N = W * H, d = img.data, image = new Uint8Array(3 * N), mask = new Uint8Array(N);
     for (let p = 0, i = 0; p < N; p++, i += 4) { image[p] = d[i]; image[N + p] = d[i + 1]; image[2 * N + p] = d[i + 2]; mask[p] = hole[p] ? 0 : 255; }      // the mask says what is known
     const t0 = performance.now();
@@ -160,5 +163,38 @@
     return { data: out, backend: r.backend, adapter: r.adapter, ms: performance.now() - t0 };
   }
 
-  global.PJ.Enhance = { KINDS, RUNTIME, missing, ensure, run, inpaint, release, reset, available, device };
+  /** The large fill model (LaMa; made for 512 × 512): the picture as fractions, the mask 1 where it is to be made up. */
+  async function inpaintLarge(img, hole) {
+    const W = img.width, H = img.height, N = W * H, d = img.data, image = new Float32Array(3 * N), mask = new Float32Array(N);
+    for (let p = 0, i = 0; p < N; p++, i += 4) { image[p] = d[i] / 255; image[N + p] = d[i + 1] / 255; image[2 * N + p] = d[i + 2] / 255; mask[p] = hole[p] ? 1 : 0; }
+    const t0 = performance.now();
+    const r = await ask({ file: KINDS.inpaintHQ.file, inputs: [{ type: 'float32', data: image, dims: [1, 3, H, W] }, { type: 'float32', data: mask, dims: [1, 1, H, W] }], device: device() }, [image.buffer, mask.buffer]);
+    if (r.dims[2] !== H || r.dims[3] !== W) throw new Error(`The fill model gave ${r.dims[3]} × ${r.dims[2]} for ${W} × ${H}`);
+    const out = new Uint8ClampedArray(N * 4), o = r.data;
+    let top = 0; for (let p = 0; p < N; p += 97) if (o[p] > top) top = o[p];
+    const k = top > 2 ? 1 : 255;                 // (the model answers in 0…255; an export that answers in fractions is taken too)
+    for (let p = 0, i = 0; p < N; p++, i += 4) { out[i] = o[p] * k; out[i + 1] = o[N + p] * k; out[i + 2] = o[2 * N + p] * k; out[i + 3] = 255; }
+    return { data: out, backend: r.backend, adapter: r.adapter, ms: performance.now() - t0 };
+  }
+  /**
+   * How far away each part of a picture is, as the depth model sees it. img: { width, height, data RGBA }.
+   * Resolves to { data: Float32Array (0 far … 1 near), w, h, backend, ms }.
+   */
+  async function depth(img) {
+    const S = 518, c = new OffscreenCanvas(S, S), x = c.getContext('2d', { willReadFrequently: true });
+    const src = new OffscreenCanvas(img.width, img.height); src.getContext('2d').putImageData(new ImageData(img.data instanceof Uint8ClampedArray ? img.data : new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
+    x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, S, S);
+    const d = x.getImageData(0, 0, S, S).data, N = S * S, t = new Float32Array(3 * N), mean = [0.485, 0.456, 0.406], sd = [0.229, 0.224, 0.225];
+    for (let p = 0, i = 0; p < N; p++, i += 4) for (let ch = 0; ch < 3; ch++) t[ch * N + p] = (d[i + ch] / 255 - mean[ch]) / sd[ch];
+    const t0 = performance.now();
+    const r = await ask({ file: KINDS.depth.file, inputs: [{ type: 'float32', data: t, dims: [1, 3, S, S] }], device: device() }, [t.buffer]);
+    const o = r.data, w = r.dims[r.dims.length - 1], hgt = r.dims[r.dims.length - 2], out = new Float32Array(w * hgt);
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < out.length; i++) { if (o[i] < lo) lo = o[i]; if (o[i] > hi) hi = o[i]; }
+    const span = hi - lo || 1;
+    for (let i = 0; i < out.length; i++) out[i] = (o[i] - lo) / span;
+    return { data: out, w, h: hgt, backend: r.backend, adapter: r.adapter, ms: performance.now() - t0 };
+  }
+
+  global.PJ.Enhance = { KINDS, RUNTIME, missing, ensure, run, inpaint, depth, release, reset, available, device };
 })(window);

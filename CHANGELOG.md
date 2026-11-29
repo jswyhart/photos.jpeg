@@ -1,5 +1,33 @@
 # Changes
 
+## Unreleased
+
+**New**
+- Layers: groups (folders) with their own opacity, mask and blend mode — Pass through or put together first; drag layers onto a group, Ctrl+G, Ctrl+Shift+G
+- Layers: clipping masks (Ctrl+Alt+G): a layer shown only where the layer below it shows
+- Layers: Curves, Levels and Hue/Saturation (all colours or one range) adjustment layers, each with the histogram of what lies below
+- Layers: gradient fill layers (linear or radial, up to eight colours), set by dragging with the gradient tool; the gradient tool paints radial ones too
+- Layers: Free Transform (Ctrl+T) — resize, stretch, turn, by handles or by numbers; Distort (perspective) and Warp (sixteen points)
+- Layers: a Retouch tool (O) — Dodge, Burn, Blur, Sharpen, Smudge
+- Layers: brush tips (round, square, flat, chalk, spray) and pen pressure for size, opacity or both
+- Layers: a Pen tool (P) with curves; paths become selections, masks, filled shapes or strokes, and can be saved with the composition
+- Layers: Select and Mask — a refine brush for hair and fine edges, and Radius, Smooth, Feather, Contrast and Shift edge
+- Layers: Select → Sky, People and Background beside Subject; Layer → Remove Background for any layer that shows a picture
+- Layers: Content-Aware Fill with a large AI model (LaMa, 198 MB, optional download) — much better on large objects than the small model
+- Layers: Image → Depth Blur — a depth model (47 MB, optional download) says what is near and far; click what should be sharp
+- Layers: rulers, guides and snapping (View menu, Ctrl+R)
+- Layers: text boxes with wrapping and justified lines, line height, letter spacing, italic, any installed font
+- Layers: Photoshop files — File → Open Photoshop File (.psd)… and Export as .psd, with layers, groups, masks, blend modes and the common adjustment layers
+- Layers: 16-bit TIFF export, put together in floating point from the photos' 16-bit renders
+- Layers: ten more blend modes (linear dodge and burn, vivid, linear and pin light, hard mix, subtract, divide, darker and lighter colour)
+
+**Changed**
+- Layers: the picture is put together on the graphics card in 16-bit floating point; large exports are made piece by piece
+- Layers: selections, masks and painted layers are as fine as the composition (up to 8192 pixels) instead of 2048 or 4096
+- Layers: a text layer that grows keeps the edge its text is aligned to in place
+- The two new AI models come from a "models-1" release on GitHub, because a repository file may not exceed 100 MB
+- Tests can open the app's window on another monitor (tests\run.ps1 -Monitor 3) and wait for the editor instead of a fixed time
+
 ## 2.7.0
 
 **New**

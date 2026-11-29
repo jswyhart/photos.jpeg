@@ -22,6 +22,8 @@ static class Models
         // AI noise reduction and the graphics-card runtime (the files of Extra, below)
         ["nafnet-sidd-width32-h.onnx"] = (58834928, "16bd968f41c22d8de75b9f1221a193ee38be1f891a80d6ae9d3cde12e20b4fd7"),
         ["migan.onnx"] = (29546882, "593eba0b7e04730f1b61c0a3cbca68d97d8d6a7ff5c6a44a7b9d7fcd880fc5ae"),
+        ["lama_fp32.onnx"] = (208044816, "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6"),
+        ["depth-anything-v2-small-fp16.onnx"] = (49642442, "2df6223f206b5164e21f664ace61dabeb9bb6a49b8b5a3e00510b4807d0f5b04"),
         ["realesrgan-x4plus.onnx"] = (67051618, "4ed6a45a8185bde6c8d7c7790a6e80e3c5b9f608946f634021068dd0fd0473c8"),
         ["ort.webgpu.min.mjs"] = (70742, "329cd956772397a1aedd668e911195d39afefb182f6fc14aafa4f08ac8d8f379"),
         ["ort-wasm-simd-threaded.asyncify.mjs"] = (53457, "59cf781530e1a16df2a291d78798e3ec1152467edaec402d6f9599d85047c302"),
@@ -32,14 +34,19 @@ static class Models
     /// always downloaded on first use — from the repository's "models" folder, which is not part of the app.
     static readonly HashSet<string> Extra = new(StringComparer.OrdinalIgnoreCase)
     {
-        "nafnet-sidd-width32-h.onnx", "migan.onnx", "realesrgan-x4plus.onnx", "ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm",
+        "nafnet-sidd-width32-h.onnx", "migan.onnx", "lama_fp32.onnx", "depth-anything-v2-small-fp16.onnx", "realesrgan-x4plus.onnx", "ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm",
     };
+
+    /// Of those, the ones kept as files of the "models-1" release on GitHub rather than in the repository's folder
+    /// (a file in a repository may not be larger than 100 MB, and every file there makes each copy of it larger).
+    static readonly HashSet<string> Released = new(StringComparer.OrdinalIgnoreCase) { "lama_fp32.onnx", "depth-anything-v2-small-fp16.onnx" };
 
     const string DefaultBase = "https://raw.githubusercontent.com/jswyhart/photos.jpeg/main/src/vendor/ml/";
     const string ExtraBase = "https://raw.githubusercontent.com/jswyhart/photos.jpeg/main/models/";
+    const string ReleasedBase = "https://github.com/jswyhart/photos.jpeg/releases/download/models-1/";
 
     /// Where models come from; PJ_MODEL_URL replaces it (https, or this PC itself — which is how it is tested).
-    static string BaseUrl(string name) => Environment.GetEnvironmentVariable("PJ_MODEL_URL") is { Length: > 0 } u ? (u.EndsWith('/') ? u : u + "/") : Extra.Contains(name) ? ExtraBase : DefaultBase;
+    static string BaseUrl(string name) => Environment.GetEnvironmentVariable("PJ_MODEL_URL") is { Length: > 0 } u ? (u.EndsWith('/') ? u : u + "/") : Released.Contains(name) ? ReleasedBase : Extra.Contains(name) ? ExtraBase : DefaultBase;
 
     public static string Dir => Path.Combine(Storage.Root, "models");
 

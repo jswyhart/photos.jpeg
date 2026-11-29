@@ -14,3 +14,6 @@ windows/installer/bin/
 windows/installer/obj/
 tests/.work/
 tests/fixtures/raw/
+# models that live in the "models-1" release, not in the repository (copies here let the tests run without the network)
+models/lama_fp32.onnx
+models/depth-anything-v2-small-fp16.onnx
