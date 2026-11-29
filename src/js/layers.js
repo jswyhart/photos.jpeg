@@ -308,6 +308,7 @@
   const TOOLS = [
     ['move', 'arrow-pointer', 'Move, resize and turn layers (V)'], ['marquee', 'expand', 'Rectangle selection (M)'], ['ellipse', 'circle', 'Ellipse selection (Shift+M)'],
     ['lasso', 'draw-polygon', 'Lasso: draw a selection freehand (L)'], ['quick', 'highlighter', 'Quick selection: brush over what to select; it grows to the edges (W)'], ['wand', 'wand-magic-sparkles', 'Magic wand: select an area of like colour (Shift+W)'], ['eyedropper', 'eye-dropper', 'Eyedropper: take the colour under the pointer (I)'],
+    ['heal', 'bandage', 'Spot healing: paint over something and it is filled in from its surroundings (J)'], ['stamp', 'stamp', 'Clone stamp: Alt-click where to copy from, then paint (S)'],
     ['brush', 'paintbrush', 'Brush (B)'], ['eraser', 'eraser', 'Eraser (E)'], ['bucket', 'fill-drip', 'Paint bucket: fill an area of like colour (G)'], ['gradient', 'circle-half-stroke', 'Gradient: drag from the foreground to the background colour (Shift+G)'],
     ['text', 'font', 'Text: click where the text goes (T)'], ['hand', 'hand', 'Hand: move the view (H, or hold Space)'], ['zoom', 'magnifying-glass', 'Zoom: click to zoom in, Alt-click to zoom out (Z)']];
   const PAINTS = ['brush', 'eraser', 'bucket', 'gradient'];
@@ -316,13 +317,15 @@
     /* ---------------- state ---------------- */
     let doc = null, selId = null, shown = false, tool = 'move', target = 'pix';        // target: what the brush paints on a paint layer — its pixels or its mask
     const view = { zoom: 1, ox: 0, oy: 0, fit: true };
-    const brush = { size: 60, hard: 60, opacity: 100 }, opt = { feather: 0, tol: 32, contig: true, gradAlpha: false, refine: true, holes: true }, quick = { size: 90 };
+    const brush = { size: 60, hard: 60, opacity: 100 }, opt = { feather: 0, tol: 32, contig: true, gradAlpha: false, refine: true, holes: true, healAI: !!Cat.pref('layers.healAI', false) }, quick = { size: 90 };
     let fg = Cat.pref('layers.fg', '#000000'), bg = Cat.pref('layers.bg', '#ffffff');
     const sources = new Map();      // photo id → { canvas, sig, loading }
     const bits = new Map();         // mask and pixel bitmaps by id (this session's; read from the store when first needed)
     const bitsLoading = new Set(), old = [];      // old: bitmaps that only undo steps still use, oldest first
     let hist = [], hi = -1;         // history: [{ label, json }]
     let selc = null, ants = null, antsPhase = 0, antsTimer = 0;      // the selection (alpha = selected), at the preview's size
+    let clip = null, cloneSrc = null, dabC = null;                   // what was copied; where the clone stamp copies from; a scratch for its dabs
+    const SIZED = ['brush', 'eraser', 'quick', 'stamp', 'heal'];     // tools with a brush circle
     const sel = () => doc && doc.layers.find(l => l.id === selId) || null;
     const maskOf = (l) => l.mask && bits.get(l.mask.id) || null;
     const pixOf = (l) => l.pix && bits.get(l.pix.id) || null;
@@ -509,7 +512,7 @@
       if (!doc) return;
       sizeDialog('Canvas size', { w: doc.w, h: doc.h, bg: doc.bg, noName: true, ok: 'Apply' }, (r) => {
         const dx = (r.w - doc.w) / 2, dy = (r.h - doc.h) / 2;       // the picture stays in the middle
-        for (const l of doc.layers) { l.x += dx; l.y += dy; if (whole(l)) { l.w = r.w; l.h = r.h; l.x = r.w / 2; l.y = r.h / 2; if (l.mask) delete l.mask; } }
+        for (const l of doc.layers) { l.x += dx; l.y += dy; if (whole(l)) { l.w = r.w; l.h = r.h; l.x = r.w / 2; l.y = r.h / 2; l.rot = 0; l.flipH = l.flipV = false; if (l.mask) delete l.mask; } }
         doc.w = r.w; doc.h = r.h; doc.bg = r.bg;
         dropSelection(); commit('Canvas size'); fit(); renderAll();
       });
@@ -813,7 +816,7 @@
     function cropToSelection() {
       const b = selectionBox();
       if (!b) return UI.toast('Select the part to keep first (M drags a rectangle)', 'circle-info');
-      for (const l of doc.layers) { l.x -= b[0]; l.y -= b[1]; if (whole(l)) { l.w = b[2]; l.h = b[3]; l.x = b[2] / 2; l.y = b[3] / 2; if (l.mask) delete l.mask; } }
+      for (const l of doc.layers) { l.x -= b[0]; l.y -= b[1]; if (whole(l)) { l.w = b[2]; l.h = b[3]; l.x = b[2] / 2; l.y = b[3] / 2; l.rot = 0; l.flipH = l.flipV = false; if (l.mask) delete l.mask; } }
       doc.w = Math.max(16, b[2]); doc.h = Math.max(16, b[3]);
       dropSelection(); commit('Crop'); fit(); renderAll();
     }
@@ -833,10 +836,10 @@
      * Lay what was painted (strokeBuf, in the bitmap's own pixels) onto the bitmap: on top of how the bitmap was
      * before the stroke, only inside the selection, at the stroke's opacity; erase: it takes away instead.
      */
-    function lay(st, erase, alpha) {
+    function lay(st, erase, alpha, whole) {
       const c = st.c, x = c.getContext('2d'), w = c.width, hgt = c.height;
       let s = strokeBuf;
-      if (selc) {
+      if (selc && !whole) {
         s = scratch(1, w, hgt);
         const sx = s.getContext('2d');
         sx.drawImage(strokeBuf, 0, 0);
@@ -850,12 +853,34 @@
       x.drawImage(s, 0, 0);
       x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
     }
+    /**
+     * A paint layer that does not cover the picture (something pasted, a layer that was moved, turned or resized)
+     * is given pixels for the whole picture before it is painted on: looking the same, lying straight, and with
+     * room everywhere — otherwise paint outside its old box would have nowhere to go.
+     */
+    function spread(l) {
+      if (l.type !== 'paint') return;
+      if (l.w === doc.w && l.h === doc.h && Math.abs(l.x - doc.w / 2) < 0.01 && Math.abs(l.y - doc.h / 2) < 0.01 && (l.scale || 1) === 1 && !(l.rot || 0) && !l.flipH && !l.flipV) return;
+      for (const [key, edge] of [['pix', PAINT_EDGE], ['mask', MASK_EDGE]]) {
+        const b = l[key] && bits.get(l[key].id);
+        if (!b) continue;
+        // as fine as the layer's own pixels were on the picture, and at least as fine as a new layer would be
+        const dens = Math.min(1, b.width / Math.max(1, l.w * (l.scale || 1))), f = Math.min(1, Math.max(edge / Math.max(doc.w, doc.h), dens));
+        const c = blank(doc.w * f, doc.h * f), x = c.getContext('2d'), k = c.width / doc.w;
+        if (key === 'mask') { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.globalCompositeOperation = 'destination-out'; place(x, l, k); x.fillRect(0, 0, l.w, l.h); x.globalCompositeOperation = 'source-over'; }
+        place(x, l, k); x.imageSmoothingQuality = 'high'; x.drawImage(b, 0, 0, l.w, l.h); x.setTransform(1, 0, 0, 1, 0, 0);
+        old.push(l[key].id);
+        const id = Cat.uid('k'); bits.set(id, c); l[key] = { id };
+      }
+      Object.assign(l, { x: doc.w / 2, y: doc.h / 2, w: doc.w, h: doc.h, scale: 1, rot: 0, flipH: false, flipV: false });
+    }
     /** Start changing the selected layer with a painting tool. Returns the stroke's state, or null (with a word why). */
     function beginPaint(eraser, forceMask) {
       const l = sel();
       if (!l) { UI.toast('Select a layer first — or make one to paint on with Layer → New Layer', 'circle-info'); return null; }
       if (l.locked) { UI.toast('This layer is locked', 'lock'); return null; }
       const kind = forceMask ? 'mask' : paintTarget(l);
+      if (kind === 'pix') spread(l);
       // on pixels the brush lays colour and the eraser takes it away; on a mask a dark colour hides and a light one reveals
       const col = eraser ? bg : fg, erase = kind === 'pix' ? !!eraser : lum(col) < 0.5;
       const [c, before] = fork(l, kind);
@@ -880,13 +905,13 @@
       return true;
     }
     /** Fill the selection (or everything) of the selected layer with a colour. */
-    function fillWith(color) {
+    function fillWith(color, alpha) {
       if (!doc) return;
       const st = beginPaint(false);
       if (!st) return;
       const g = strokeBuf.getContext('2d');
       g.fillStyle = st.kind === 'pix' ? color : '#ffffff'; g.fillRect(0, 0, st.c.width, st.c.height);
-      lay(st, st.kind === 'pix' ? false : lum(color) < 0.5, 1);
+      lay(st, st.kind === 'pix' ? false : lum(color) < 0.5, alpha == null ? 1 : alpha);
       commit('Fill'); renderLayers(); redraw();
     }
     function bucketAt(x, y) {
@@ -936,6 +961,289 @@
         const x = c.getContext('2d'); x.globalCompositeOperation = 'destination-in'; x.imageSmoothingQuality = 'high'; x.drawImage(selc, 0, 0, doc.w, doc.h); x.globalCompositeOperation = 'source-over';
         addPaint(l.name + ' copy', c, true); commit('Layer via copy'); renderAll();
       });
+    }
+
+    /* ---------------- pixels to work on; the picture at full size ---------------- */
+    /**
+     * Start changing pixels: on the selected layer when it is one that holds pixels, otherwise on a new layer above
+     * it (photos, text and fills are not painted into — what is added lies on a layer of its own and can be removed).
+     */
+    function beginPixels(name) {
+      const l = sel();
+      if (l && l.locked) { UI.toast('This layer is locked', 'lock'); return null; }
+      if (!l || l.type !== 'paint') addPaint(name, null, true);
+      target = 'pix';
+      return beginPaint(false);
+    }
+    /** The whole picture at the composition's own size (the preview itself when the composition is no larger than it). */
+    async function fullPicture() {
+      draw();
+      if (comp.width === doc.w && comp.height === doc.h) { const c = blank(doc.w, doc.h); c.getContext('2d').drawImage(comp, 0, 0); return c; }
+      return rasterize(doc, null);
+    }
+    const alphaOf = (c) => c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data;
+
+    /* ---------------- content-aware fill ---------------- */
+    /**
+     * Fill a hole with material made from what surrounds it (js/fillworker.js). mask: a canvas of the preview's size
+     * whose alpha says where the hole is — the selection when left out. The result goes onto the selected paint
+     * layer, or onto a new layer above a photo, so the photo itself stays as it is.
+     * engine 'ai': the fill model makes the material up (js/enhance.js; its file is downloaded the first time) —
+     * it invents what could be there, where the other engine copies what is around.
+     */
+    async function contentFill(mask, label, engine) {
+      if (!doc) return;
+      const ai = engine === 'ai';
+      if (ai ? !(PJ.Enhance && PJ.Enhance.available()) : !(PJ.Fill && PJ.Fill.inpaint)) return UI.toast(ai ? 'AI fill is not available in this version of the app' : 'Content-aware fill is not part of this version', 'circle-info');
+      const mk = mask || selc;
+      if (!mk) return UI.toast('Select what should be filled first — or paint over it with the spot healing brush (J)', 'circle-info');
+      if (ai && !(await PJ.Enhance.ensure('inpaint'))) return;
+      return busy(ai ? 'AI fill…' : 'Content-aware fill…', async () => {
+        const W = mk.width, H = mk.height, md = alphaOf(mk), ks = doc.w / W;
+        let x0 = W, y0 = H, x1 = -1, y1 = -1;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (md[(y * W + x) * 4 + 3] >= 100) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        if (x1 < 0) return;
+        // the hole with room around it to take material from, in the composition's pixels
+        const hw = (x1 - x0 + 1) * ks, hh = (y1 - y0 + 1) * ks, room = Math.max(hw, hh) * 0.9 + 48 * ks;
+        const rx = Math.max(0, Math.floor(x0 * ks - room)), ry = Math.max(0, Math.floor(y0 * ks - room)), rw = Math.min(doc.w, Math.ceil((x1 + 1) * ks + room)) - rx, rh = Math.min(doc.h, Math.ceil((y1 + 1) * ks + room)) - ry;
+        const full = await fullPicture();
+        if (!full) return;
+        // (the model was made for 512 × 512 pictures: the piece is brought to that size for it, and back afterwards)
+        const k = Math.min(1, 1024 / Math.max(rw, rh)), pw = ai ? 512 : Math.max(8, Math.round(rw * k)), ph = ai ? 512 : Math.max(8, Math.round(rh * k));
+        const part = blank(pw, ph), px = part.getContext('2d', { willReadFrequently: true });
+        px.imageSmoothingQuality = 'high'; px.drawImage(full, rx, ry, rw, rh, 0, 0, pw, ph);
+        const d = px.getImageData(0, 0, pw, ph).data;
+        const ms = blank(pw, ph), mx = ms.getContext('2d', { willReadFrequently: true });
+        mx.drawImage(mk, rx / ks, ry / ks, rw / ks, rh / ks, 0, 0, pw, ph);
+        const ma = mx.getImageData(0, 0, pw, ph).data, hole = new Uint8Array(pw * ph), rgb = new Uint8Array(pw * ph * 3);
+        let n = 0;
+        // (filled a little past the hole's edge, so that the blend at the edge never shows what was there)
+        for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) {
+          const i = y * pw + x; rgb[i * 3] = d[i * 4]; rgb[i * 3 + 1] = d[i * 4 + 1]; rgb[i * 3 + 2] = d[i * 4 + 2];
+          if (ma[i * 4 + 3] < 40) continue;
+          for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < pw && yy < ph && !hole[yy * pw + xx]) { hole[yy * pw + xx] = 1; n++; } }
+        }
+        if (n >= pw * ph * 0.7) throw new Error('That area is too large to fill from what is left around it');
+        const shape = new ImageData(pw, ph);
+        for (let i = 0; i < hole.length; i++) if (hole[i]) shape.data[i * 4 + 3] = 255;
+        const img = new ImageData(pw, ph);
+        if (ai) {
+          const made = await PJ.Enhance.inpaint({ width: pw, height: ph, data: d }, hole);
+          img.data.set(made.data); PJ.Enhance.release();
+        } else {
+          const out = await PJ.Fill.inpaint({ w: pw, h: ph, rgb, mask: hole });
+          for (let i = 0; i < pw * ph; i++) { img.data[i * 4] = out[i * 3]; img.data[i * 4 + 1] = out[i * 3 + 1]; img.data[i * 4 + 2] = out[i * 3 + 2]; img.data[i * 4 + 3] = 255; }
+        }
+        const piece = blank(pw, ph), pc = piece.getContext('2d'); pc.putImageData(img, 0, 0);
+        const edge = blank(pw, ph); edge.getContext('2d').putImageData(shape, 0, 0);
+        pc.globalCompositeOperation = 'destination-in'; pc.filter = 'blur(1.2px)'; pc.drawImage(edge, 0, 0); pc.filter = 'none'; pc.globalCompositeOperation = 'source-over';
+        const st = beginPixels(ai ? 'AI fill' : 'Content-aware fill');
+        if (!st) return;
+        const g = strokeBuf.getContext('2d');
+        g.setTransform(st.m); g.imageSmoothingQuality = 'high'; g.drawImage(piece, rx, ry, rw, rh); g.setTransform(1, 0, 0, 1, 0, 0);
+        lay(st, false, 1, true);
+        commit(label || (ai ? 'AI fill' : 'Content-aware fill')); renderAll();
+      });
+    }
+    /** A stroke of the brush's width through points of the document, as a mask of the preview's size. */
+    function strokeMask(pts, width) {
+      const c = selCanvasSize(), k = c.width / doc.w, x = c.getContext('2d');
+      x.strokeStyle = '#fff'; x.fillStyle = '#fff'; x.lineWidth = Math.max(2, width * k); x.lineCap = 'round'; x.lineJoin = 'round';
+      if (pts.length === 1) { x.beginPath(); x.arc(pts[0][0] * k, pts[0][1] * k, Math.max(1, width * k / 2), 0, Math.PI * 2); x.fill(); }
+      else { x.beginPath(); pts.forEach((p, i) => i ? x.lineTo(p[0] * k, p[1] * k) : x.moveTo(p[0] * k, p[1] * k)); x.stroke(); }
+      return c;
+    }
+    function selCanvasSize() { const k = Math.min(1, PREVIEW / Math.max(doc.w, doc.h)); return blank(Math.max(1, Math.round(doc.w * k)), Math.max(1, Math.round(doc.h * k))); }
+    /** Spot healing: what was painted over is filled in from its surroundings. */
+    const healStroke = (pts, engine) => contentFill(strokeMask(pts, brush.size), 'Spot healing', engine || (opt.healAI ? 'ai' : ''));
+
+    /* ---------------- clone stamp ---------------- */
+    /** Alt-click: this is where the stamp copies from (the whole picture as it is now, at full size). */
+    function setCloneSource(x, y) {
+      return busy('Clone stamp: taking the picture to copy from…', async () => {
+        const pic = await fullPicture();
+        if (!pic) return;
+        cloneSrc = { x, y, pic };
+        UI.toast('The clone stamp copies from here — now paint where it should go', 'stamp');
+      });
+    }
+    function stampDab(d, x, y) {
+      const st = d.st, p = st.m.transformPoint(new DOMPoint(x, y)), f = st.c.width / st.l.w, r = Math.max(1, brush.size / 2 / (st.l.scale || 1) * f), n = Math.ceil(r * 2) + 2;
+      if (!dabC) dabC = blank(n, n);
+      if (dabC.width < n || dabC.height < n) { dabC.width = n; dabC.height = n; }
+      const g = dabC.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, dabC.width, dabC.height);
+      // the picture, moved so that the place copied from lies under the brush
+      g.setTransform(new DOMMatrix().translate(-(p.x - r - 1), -(p.y - r - 1)).multiply(st.m).translate(-d.off[0], -d.off[1]));
+      g.imageSmoothingQuality = 'high'; g.drawImage(cloneSrc.pic, 0, 0, doc.w, doc.h);
+      g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'destination-in';
+      const grad = g.createRadialGradient(r + 1, r + 1, r * Math.min(0.98, brush.hard / 100), r + 1, r + 1, r);
+      grad.addColorStop(0, 'rgba(0,0,0,1)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = grad; g.fillRect(0, 0, n, n); g.globalCompositeOperation = 'source-over';
+      strokeBuf.getContext('2d').drawImage(dabC, 0, 0, n, n, p.x - r - 1, p.y - r - 1, n, n);
+    }
+    /** A whole clone-stamp stroke: from: the place copied from, pts: where it is painted (the first point lines up with from). */
+    async function stampStroke(from, pts) {
+      await setCloneSource(from[0], from[1]);
+      const st = beginPixels('Clone');
+      if (!st || !cloneSrc) return;
+      const d = { st, off: [cloneSrc.x - pts[0][0], cloneSrc.y - pts[0][1]] }, step = Math.max(1, brush.size * 0.2);
+      stampDab(d, pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) { const dx = pts[i][0] - pts[i - 1][0], dy = pts[i][1] - pts[i - 1][1], n = Math.max(1, Math.floor(Math.hypot(dx, dy) / step)); for (let j = 1; j <= n; j++) stampDab(d, pts[i - 1][0] + dx * j / n, pts[i - 1][1] + dy * j / n); }
+      lay(st, false, brush.opacity / 100);
+      commit('Clone stamp'); renderAll();
+    }
+
+    /* ---------------- copy, cut, paste ---------------- */
+    /** Copy the selected part (or all) of the layer — merged: of the whole picture. Kept inside the app. */
+    function copySel(merged, cut) {
+      const l = sel();
+      if (!doc || (!l && !merged)) return Promise.resolve();
+      return busy('Copying…', async () => {
+        const c = await rasterize(doc, merged ? null : (x) => x === l, null, null, merged ? undefined : false);
+        if (!c) return;
+        const b = selectionBox() || [0, 0, doc.w, doc.h];
+        if (selc) { const x = c.getContext('2d'); x.globalCompositeOperation = 'destination-in'; x.imageSmoothingQuality = 'high'; x.drawImage(selc, 0, 0, doc.w, doc.h); x.globalCompositeOperation = 'source-over'; }
+        const out = blank(b[2], b[3]); out.getContext('2d').drawImage(c, b[0], b[1], b[2], b[3], 0, 0, b[2], b[3]);
+        clip = { c: out, x: b[0] + b[2] / 2, y: b[1] + b[3] / 2 };
+        if (cut && !merged) clearSelection();
+        UI.toast(cut ? 'Cut' : merged ? 'Copied (merged)' : 'Copied', 'copy');
+      });
+    }
+    function paste() {
+      if (!doc) return;
+      if (!clip) return UI.toast('Nothing has been copied yet (Ctrl+C copies the selection)', 'circle-info');
+      const l = base('paint', 'Pasted'), c = blank(clip.c.width, clip.c.height);
+      c.getContext('2d').drawImage(clip.c, 0, 0);
+      const id = Cat.uid('k'); bits.set(id, c); l.pix = { id };
+      l.w = c.width; l.h = c.height; l.x = Math.min(doc.w, Math.max(0, clip.x)); l.y = Math.min(doc.h, Math.max(0, clip.y));
+      target = 'pix'; dropSelection();
+      push(l, false, 'Paste');
+    }
+
+    /* ---------------- changing the selection; an outline along it ---------------- */
+    /** The selection grown (px > 0) or shrunk (px < 0) by so many pixels of the composition, as a new canvas. */
+    function grown(src, px) {
+      const k = src.width / doc.w, r = Math.max(0.5, Math.abs(px) * k), w = src.width, hgt = src.height;
+      const c = blank(w, hgt), x = c.getContext('2d', { willReadFrequently: true });
+      // blurred, then cut at a low level (grows by about two blur widths) or a high one (shrinks by as much)
+      x.filter = `blur(${(r / 2).toFixed(2)}px)`; x.drawImage(src, 0, 0); x.filter = 'none';
+      const img = x.getImageData(0, 0, w, hgt), a = img.data, cut = px > 0 ? 6 : 249;
+      for (let i = 3; i < a.length; i += 4) { const on = a[i] >= cut; a[i - 3] = a[i - 2] = a[i - 1] = 255; a[i] = on ? 255 : 0; }
+      x.putImageData(img, 0, 0);
+      const soft = blank(w, hgt), sx = soft.getContext('2d'); sx.filter = 'blur(0.6px)'; sx.drawImage(c, 0, 0);
+      return soft;
+    }
+    function modifySelection(kind, px) {
+      if (!selc || !(px > 0)) return;
+      if (kind === 'feather') { const c = blank(selc.width, selc.height), x = c.getContext('2d'); x.filter = `blur(${(px * selc.width / doc.w).toFixed(2)}px)`; x.drawImage(selc, 0, 0); selc = c; }
+      else selc = grown(selc, kind === 'expand' ? px : -px);
+      selectionChanged();
+    }
+    async function askModify(kind) {
+      if (!selc) return UI.toast('There is no selection', 'circle-info');
+      const title = { expand: 'Expand the selection by (pixels)', contract: 'Contract the selection by (pixels)', feather: 'Feather the selection by (pixels)' }[kind];
+      const v = await UI.prompt(title, String(Math.max(2, Math.round(Math.max(doc.w, doc.h) / 400))));
+      const px = parseFloat(v);
+      if (px > 0) modifySelection(kind, px);
+    }
+    /** Edit → Stroke: a line of the foreground colour along the selection's outline, so many pixels wide. */
+    function strokeSelection(width) {
+      if (!doc || !selc) { UI.toast('Select something first', 'circle-info'); return; }
+      const w = Math.max(1, width), ring = grown(selc, w / 2), rx = ring.getContext('2d');
+      rx.filter = 'none'; rx.globalCompositeOperation = 'destination-out'; rx.drawImage(grown(selc, -w / 2), 0, 0); rx.globalCompositeOperation = 'source-over';
+      const st = beginPixels('Stroke');
+      if (!st) return;
+      const g = strokeBuf.getContext('2d');
+      g.fillStyle = fg; g.fillRect(0, 0, st.c.width, st.c.height);
+      g.globalCompositeOperation = 'destination-in'; g.setTransform(st.m); g.imageSmoothingQuality = 'high'; g.drawImage(ring, 0, 0, doc.w, doc.h); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over';
+      lay(st, false, 1, true);
+      commit('Stroke'); renderAll();
+    }
+    async function askStroke() {
+      if (!selc) return UI.toast('Select something first', 'circle-info');
+      const v = await UI.prompt('Stroke the selection: width of the line (pixels)', String(Math.max(2, Math.round(Math.max(doc.w, doc.h) / 300))));
+      if (parseFloat(v) > 0) strokeSelection(parseFloat(v));
+    }
+    /** Edit → Fill…: what to fill the selection (or the layer) with. */
+    function fillDialog() {
+      if (!doc) return;
+      const canAi = !!(PJ.Enhance && PJ.Enhance.available());
+      const what = h('select', null, h('option', { value: 'fg' }, 'Foreground colour'), h('option', { value: 'bg' }, 'Background colour'), selc ? h('option', { value: 'aware' }, 'Content-aware (copied from the surroundings)') : null,
+        selc && canAi ? h('option', { value: 'ai' }, 'Content-aware (made up by the AI model)') : null,
+        h('option', { value: '#000000' }, 'Black'), h('option', { value: '#808080' }, '50% grey'), h('option', { value: '#ffffff' }, 'White'));
+      what.value = selc ? 'aware' : 'fg';
+      const op = h('input', { type: 'number', min: 1, max: 100, value: 100, style: { width: '80px' } }); op.addEventListener('keydown', e => e.stopPropagation());
+      const field = (label, c) => h('label', { class: 'field' }, h('span', null, label), c);
+      UI.modal({
+        title: 'Fill', icon: 'fill-drip',
+        body: h('div', { class: 'form-grid' }, field('Contents', what), field('Opacity %', op)),
+        buttons: [{ label: 'Cancel' }, { label: 'OK', primary: true, onClick: () => {
+          const v = what.value, a = Math.max(0.01, Math.min(1, (+op.value || 100) / 100));
+          if (v === 'aware') contentFill(); else if (v === 'ai') contentFill(null, null, 'ai'); else fillWith(v === 'fg' ? fg : v === 'bg' ? bg : v, a);
+        } }]
+      });
+    }
+
+    /* ---------------- the whole picture: turned, mirrored, resized ---------------- */
+    function rotateCanvas(cw) {
+      if (!doc) return;
+      const W = doc.w, H = doc.h;
+      for (const l of doc.layers) { const x = l.x, y = l.y; if (cw) { l.x = H - y; l.y = x; } else { l.x = y; l.y = W - x; } l.rot = ((((l.rot || 0) + (cw ? 90 : -90)) % 360) + 540) % 360 - 180; }
+      doc.w = H; doc.h = W;
+      dropSelection(); cloneSrc = null; commit(cw ? 'Rotate 90° clockwise' : 'Rotate 90° counter-clockwise'); fit(); renderAll();
+    }
+    function flipCanvas(horizontal) {
+      if (!doc) return;
+      for (const l of doc.layers) { if (horizontal) { l.x = doc.w - l.x; l.flipH = !l.flipH; } else { l.y = doc.h - l.y; l.flipV = !l.flipV; } l.rot = -(l.rot || 0); }
+      dropSelection(); cloneSrc = null; commit(horizontal ? 'Flip canvas horizontal' : 'Flip canvas vertical'); renderAll();
+    }
+    /** Image → Image Size: everything larger or smaller by one factor. */
+    function resizeImage(f) {
+      if (!doc || !(f > 0) || f === 1) return;
+      f = Math.min(f, MAX_EDGE / Math.max(doc.w, doc.h));
+      const w = Math.max(16, Math.round(doc.w * f)), hgt = Math.max(16, Math.round(doc.h * f)), fx = w / doc.w, fy = hgt / doc.h;
+      for (const l of doc.layers) { l.x *= fx; l.y *= fy; if (whole(l) && !(l.rot || 0)) { l.w = w; l.h = hgt; } else l.scale = (l.scale || 1) * fx; }
+      doc.w = w; doc.h = hgt;
+      dropSelection(); cloneSrc = null; commit('Image size'); fit(); renderAll();
+    }
+    function imageSize() {
+      if (!doc) return;
+      const wi = h('input', { type: 'number', min: 16, max: MAX_EDGE, value: doc.w, style: { width: '90px' } }), hgi = h('input', { type: 'number', min: 16, max: MAX_EDGE, value: doc.h, style: { width: '90px' } }), ratio = doc.w / doc.h;
+      wi.addEventListener('input', () => { hgi.value = Math.round((+wi.value || doc.w) / ratio); }); hgi.addEventListener('input', () => { wi.value = Math.round((+hgi.value || doc.h) * ratio); });
+      [wi, hgi].forEach(i => i.addEventListener('keydown', e => e.stopPropagation()));
+      UI.modal({
+        title: 'Image size', icon: 'up-right-and-down-left-from-center',
+        body: h('div', { style: { lineHeight: 1.6 } }, h('div', { class: 'row', style: { gap: '8px' } }, wi, h('span', { class: 'muted' }, '×'), hgi, h('span', { class: 'muted' }, 'pixels')),
+          h('p', { class: 'muted', style: { maxWidth: '380px' } }, 'Every layer is made larger or smaller with the picture. Photo layers are drawn again from the photo at the new size, so nothing is lost by going down and up again; painted layers keep the pixels they have. For a larger picture with new detail drawn in, use Export → Enlarge 2× with AI upscaling.')),
+        buttons: [{ label: 'Cancel' }, { label: 'Apply', primary: true, onClick: () => resizeImage((+wi.value || doc.w) / doc.w) }]
+      });
+    }
+
+    /* ---------------- right-click ---------------- */
+    let pop = null;
+    function closePop() { if (pop) { pop.remove(); pop = null; document.removeEventListener('pointerdown', popOutside, true); } }
+    function popOutside(e) { if (pop && !pop.contains(e.target)) closePop(); }
+    /** The brush's size, hardness and opacity, at the pointer (right-click with a painting tool). */
+    function brushPopover(cx, cy) {
+      closePop();
+      const o = tool === 'quick' ? quick : brush, lim = Math.max(400, Math.round(Math.max(doc.w, doc.h) / 2));
+      const sl = (label, obj, key, min, max) => UI.slider({ label, min, max, def: obj[key], value: obj[key], signed: false, onInput: (v) => { obj[key] = v; renderOptions(); drawOverlay(); } }).el;
+      pop = h('div', { class: 'ly-pop' }, sl('Size', o, 'size', 1, lim), tool === 'quick' ? null : sl('Hardness', brush, 'hard', 0, 100), tool === 'quick' || tool === 'heal' ? null : sl('Opacity', brush, 'opacity', 1, 100));
+      document.body.appendChild(pop);
+      const r = pop.getBoundingClientRect();
+      pop.style.left = Math.max(6, Math.min(cx, innerWidth - r.width - 6)) + 'px'; pop.style.top = Math.max(6, Math.min(cy, innerHeight - r.height - 6)) + 'px';
+      setTimeout(() => document.addEventListener('pointerdown', popOutside, true), 0);
+    }
+    /** What a right-click on the picture offers: with a selection what can be done with it, otherwise the layer under the pointer. */
+    function contextItems() {
+      const M = menus(), find = (menu, starts) => M[menu].find(it => it !== '-' && it.label.startsWith(starts)), l = sel();
+      const items = selc
+        ? [find('Select', 'Deselect'), find('Select', 'Inverse'), '-', find('Edit', 'Fill…'), M.Edit.find(it => it !== '-' && it.label === 'Content-Aware Fill'), find('Edit', 'Content-Aware Fill (AI'), find('Edit', 'Stroke'), '-', find('Layer', 'Layer via Copy'), find('Edit', 'Copy'), find('Edit', 'Cut'), find('Edit', 'Paste'), '-',
+          find('Layer', 'Add Mask'), find('Image', 'Crop to Selection'), '-', find('Select', 'Expand'), find('Select', 'Contract'), find('Select', 'Feather')]
+        : [find('Edit', 'Paste'), find('Select', 'All'), find('Select', 'Subject'), '-', find('Layer', 'Layer Style'), find('Layer', 'Duplicate Layer'), find('Layer', 'Delete Layer'), find('Layer', 'Rasterize Layer'),
+          l && l.type === 'photo' ? { label: 'Edit in Develop', action: () => app.openDevelop(l.photo) } : null, '-', find('Layer', 'Bring Forward'), find('Layer', 'Send Backward'), find('Layer', 'Merge Down')];
+      return items.filter(Boolean);
     }
 
     /* ---------------- masks ---------------- */
@@ -1081,7 +1389,12 @@
         ax.globalCompositeOperation = 'source-in'; ax.fillStyle = ax.createPattern(stripes, 'repeat'); ax.fillRect(0, 0, antsSheet.width, antsSheet.height);
         ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(antsSheet, 0, 0); ctx.restore();
       }
-      if (rubber) {
+      if (rubber && rubber.kind === 'healpath') {
+        ctx.strokeStyle = 'rgba(255,70,70,.45)'; ctx.lineWidth = Math.max(2, rubber.w); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.beginPath(); rubber.pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+        if (rubber.pts.length === 1) ctx.lineTo(rubber.pts[0][0] + 0.01, rubber.pts[0][1]);
+        ctx.stroke(); ctx.lineCap = 'butt';
+      } else if (rubber) {
         ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
         ctx.beginPath();
         if (rubber.kind === 'marquee') ctx.rect(rubber.a[0], rubber.a[1], rubber.b[0] - rubber.a[0], rubber.b[1] - rubber.a[1]);
@@ -1099,7 +1412,8 @@
         for (const p of hd.c) { ctx.fillRect(p[0] - 4.5, p[1] - 4.5, 9, 9); ctx.strokeRect(p[0] - 4.5, p[1] - 4.5, 9, 9); }
         ctx.beginPath(); ctx.arc(hd.knob[0], hd.knob[1], 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
-      if ((tool === 'brush' || tool === 'eraser' || tool === 'quick') && hover) {
+      if (tool === 'stamp' && cloneSrc) { const s = toScreen(cloneSrc.x, cloneSrc.y); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(s[0] - 7, s[1]); ctx.lineTo(s[0] + 7, s[1]); ctx.moveTo(s[0], s[1] - 7); ctx.lineTo(s[0], s[1] + 7); ctx.stroke(); }
+      if (SIZED.includes(tool) && hover) {
         const r = (tool === 'quick' ? quick.size : brush.size) * view.zoom / 2;
         if (tool === 'quick') { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2.5; ctx.font = '600 13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const s = hover[2] ? '−' : '+'; ctx.strokeText(s, hover[0], hover[1]); ctx.fillText(s, hover[0], hover[1]); }
         ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(hover[0], hover[1], r, 0, Math.PI * 2); ctx.stroke();
@@ -1144,6 +1458,16 @@
       if (tool === 'marquee' || tool === 'ellipse') { drag = { kind: tool, a: [x, y], mode: modeOf(e) }; rubber = { kind: tool, a: [sx, sy], b: [sx, sy] }; return; }
       if (tool === 'lasso') { drag = { kind: 'lasso', pts: [[x, y]], mode: modeOf(e) }; rubber = { kind: 'lasso', pts: [[sx, sy]] }; return; }
       if (tool === 'gradient') { drag = { kind: 'gradient', a: [x, y] }; rubber = { kind: 'gradient', a: [sx, sy], b: [sx, sy] }; return; }
+      if (tool === 'heal') { drag = { kind: 'heal', pts: [[x, y]] }; rubber = { kind: 'healpath', pts: [[sx, sy]], w: brush.size * view.zoom }; drawOverlay(); return; }
+      if (tool === 'stamp') {
+        if (e.altKey) { setCloneSource(x, y); return; }
+        if (!cloneSrc) { UI.toast('Alt-click the place to copy from first', 'circle-info'); return; }
+        const st = beginPixels('Clone');
+        if (!st) return;
+        drag = { kind: 'stamp', st, l: st.l, off: [cloneSrc.x - x, cloneSrc.y - y], last: [x, y] };
+        stampDab(drag, x, y); lay(st, false, brush.opacity / 100); redraw();
+        return;
+      }
       if (tool === 'brush' || tool === 'eraser') {
         const st = beginPaint(tool === 'eraser');
         if (!st) return;
@@ -1164,8 +1488,15 @@
     });
     el.addEventListener('pointermove', (e) => {
       const [sx, sy] = local(e), [x, y] = toDoc(sx, sy);
-      if (tool === 'brush' || tool === 'eraser' || tool === 'quick') { hover = [sx, sy, e.altKey]; if (!drag) drawOverlay(); }
+      if (SIZED.includes(tool)) { hover = [sx, sy, e.altKey]; if (!drag) drawOverlay(); }
       if (!drag) return;
+      if (drag.kind === 'heal') { drag.pts.push([x, y]); rubber.pts.push([sx, sy]); drawOverlay(); return; }
+      if (drag.kind === 'stamp') {
+        const step = Math.max(1, brush.size * 0.2), dx = x - drag.last[0], dy = y - drag.last[1], n = Math.floor(Math.hypot(dx, dy) / step);
+        for (let i = 1; i <= n; i++) stampDab(drag, drag.last[0] + dx * i / n, drag.last[1] + dy * i / n);
+        if (n) { drag.last = [x, y]; lay(drag.st, false, brush.opacity / 100); redraw(); }
+        return;
+      }
       if (drag.kind === 'quick') { if (quickMove(drag.q, x, y)) quickShow(drag.q, false); return; }
       const l = drag.l;
       if (drag.kind === 'pan') { view.ox = drag.ox + sx - drag.sx; view.oy = drag.oy + sy - drag.sy; view.fit = false; }
@@ -1187,6 +1518,8 @@
       if (!drag) return;
       const d = drag; drag = null; rubber = null;
       if (d.kind === 'quick') quickShow(d.q, true);
+      else if (d.kind === 'heal') healStroke(d.pts);
+      else if (d.kind === 'stamp') { commit('Clone stamp'); renderAll(); }
       else if (d.kind === 'paint') { commit(d.eraser ? 'Eraser' : 'Brush'); renderLayers(); }
       else if (d.kind === 'marquee' || d.kind === 'ellipse') {
         const b = d.b || d.a, x0 = Math.min(d.a[0], b[0]), y0 = Math.min(d.a[1], b[1]), w = Math.abs(b[0] - d.a[0]), hgt = Math.abs(b[1] - d.a[1]);
@@ -1210,6 +1543,14 @@
       zoomTo(view.zoom * Math.pow(1.0018, -e.deltaY * (e.deltaMode === 1 ? 30 : 1)), sx, sy);
     }, { passive: false });
     el.addEventListener('dblclick', (e) => { if (!doc || e.target.closest('.ly-tools')) return; const [sx, sy] = local(e), l = pick(...toDoc(sx, sy)); if (l && l.type === 'photo' && tool === 'move') app.openDevelop(l.photo); });
+    el.addEventListener('contextmenu', (e) => {
+      if (!doc || e.target.closest('.ly-tools')) return;
+      e.preventDefault();
+      if (SIZED.includes(tool)) return brushPopover(e.clientX, e.clientY);
+      const [sx, sy] = local(e), hit = pick(...toDoc(sx, sy));
+      if (hit && hit !== sel() && !selc) { selId = hit.id; renderLayers(); renderProps(); redraw(); }
+      UI.menu(e.clientX, e.clientY, contextItems());
+    });
     el.addEventListener('dragover', (e) => { if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('application/x-pj-ids')) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
     el.addEventListener('drop', (e) => {
       let ids = [];
@@ -1247,11 +1588,23 @@
         Edit: [
           { label: 'Undo', key: 'Ctrl+Z', disabled: hi <= 0, action: doUndo }, { label: 'Redo', key: 'Ctrl+Shift+Z', disabled: hi >= hist.length - 1, action: doRedo },
           '-',
+          { label: 'Cut', key: 'Ctrl+X', disabled: !l, action: () => copySel(false, true) }, { label: 'Copy', key: 'Ctrl+C', disabled: !l, action: () => copySel(false) },
+          { label: 'Copy Merged', key: 'Ctrl+Shift+C', disabled: !has, action: () => copySel(true) }, { label: 'Paste', key: 'Ctrl+V', disabled: !has || !clip, action: paste },
+          '-',
+          { label: 'Fill…', key: 'Shift+F5', disabled: !has, action: fillDialog },
+          { label: 'Content-Aware Fill', key: 'Shift+Backspace', disabled: !hasSel, action: () => contentFill() },
+          { label: 'Content-Aware Fill (AI model)', disabled: !hasSel || !(PJ.Enhance && PJ.Enhance.available()), action: () => contentFill(null, null, 'ai') },
+          { label: 'Stroke…', disabled: !hasSel, action: askStroke },
           { label: 'Fill with Foreground Colour', key: 'Alt+Backspace', disabled: !l, action: () => fillWith(fg) },
           { label: 'Fill with Background Colour', key: 'Ctrl+Backspace', disabled: !l, action: () => fillWith(bg) },
           { label: hasSel ? 'Clear the Selected Part' : 'Delete Layer', key: 'Del', disabled: !l, action: clearSelection }],
         Image: [
+          { label: 'Image Size…', disabled: !has, action: imageSize },
           { label: 'Canvas Size…', disabled: !has, action: canvasSize },
+          '-',
+          { label: 'Rotate 90° Clockwise', disabled: !has, action: () => rotateCanvas(true) }, { label: 'Rotate 90° Counter-clockwise', disabled: !has, action: () => rotateCanvas(false) },
+          { label: 'Flip Canvas Horizontal', disabled: !has, action: () => flipCanvas(true) }, { label: 'Flip Canvas Vertical', disabled: !has, action: () => flipCanvas(false) },
+          '-',
           { label: 'Crop to Selection', disabled: !hasSel, action: cropToSelection },
           '-',
           { label: 'Flatten Image', disabled: !has, action: flatten }],
@@ -1277,10 +1630,12 @@
           { label: 'All', key: 'Ctrl+A', disabled: !has, action: selectAll }, { label: 'Deselect', key: 'Ctrl+D', disabled: !hasSel, action: dropSelection },
           { label: 'Inverse', key: 'Ctrl+Shift+I', disabled: !has, action: selectInverse },
           '-',
-          { label: 'Subject', disabled: !has || !(PJ.AIMask && PJ.AIMask.probability), action: selectSubject }]
+          { label: 'Subject', disabled: !has || !(PJ.AIMask && PJ.AIMask.probability), action: selectSubject },
+          '-',
+          { label: 'Expand…', disabled: !hasSel, action: () => askModify('expand') }, { label: 'Contract…', disabled: !hasSel, action: () => askModify('contract') }, { label: 'Feather…', disabled: !hasSel, action: () => askModify('feather') }]
       };
     }
-    const TOOLKEYS = { v: 'move', m: 'marquee', l: 'lasso', w: 'quick', i: 'eyedropper', b: 'brush', e: 'eraser', g: 'bucket', t: 'text', h: 'hand', z: 'zoom' };
+    const TOOLKEYS = { v: 'move', m: 'marquee', l: 'lasso', j: 'heal', s: 'stamp', w: 'quick', i: 'eyedropper', b: 'brush', e: 'eraser', g: 'bucket', t: 'text', h: 'hand', z: 'zoom' };
     function onKey(e) {
       const k = e.key, kl = k.toLowerCase(), mod = e.ctrlKey || e.metaKey, l = sel();
       if (k === ' ') { spaceDown = true; return true; }
@@ -1288,6 +1643,9 @@
         if (kl === 'z') { e.shiftKey ? doRedo() : doUndo(); return true; }
         if (kl === 'y') { doRedo(); return true; }
         if (kl === 'a') { selectAll(); return true; }
+        if (kl === 'c') { copySel(e.shiftKey); return true; }
+        if (kl === 'x') { copySel(false, true); return true; }
+        if (kl === 'v') { paste(); return true; }
         if (kl === 'd') { dropSelection(); return true; }
         if (kl === 'i' && e.shiftKey) { selectInverse(); return true; }
         if (kl === 'j' && l) { layerViaCopy(); return true; }
@@ -1306,12 +1664,14 @@
         return false;
       }
       if (e.altKey && k === 'Backspace' && l) { fillWith(fg); return true; }
+      if (e.shiftKey && (k === 'F5' || k === 'Backspace')) { if (k === 'F5') fillDialog(); else contentFill(); return true; }
       if (e.shiftKey && kl === 'm') { setTool('ellipse'); return true; }
       if (e.shiftKey && kl === 'g') { setTool('gradient'); return true; }
       if (e.shiftKey && kl === 'w') { setTool('wand'); return true; }
       if (TOOLKEYS[kl] && !e.altKey) { setTool(TOOLKEYS[kl]); return true; }
       if (kl === 'x') { setColors(bg, fg); return true; }
       if (kl === 'd') { setColors('#000000', '#ffffff'); return true; }
+      if (k === 'Escape' && pop) { closePop(); return true; }
       if (k === '[' || k === ']') { const o = tool === 'quick' ? quick : brush; o.size = Math.max(1, Math.min(4000, Math.round(o.size * (k === ']' ? 1.25 : 0.8)))); renderOptions(); drawOverlay(); return true; }
       if (/^[0-9]$/.test(k) && PAINTS.includes(tool)) { brush.opacity = k === '0' ? 100 : +k * 10; renderOptions(); return true; }
       if (/^[0-9]$/.test(k) && l && tool === 'move') { l.opacity = k === '0' ? 100 : +k * 10; commit('Opacity'); renderLayers(); redraw(); return true; }
@@ -1364,6 +1724,13 @@
       if (tool === 'brush' || tool === 'eraser') {
         items.push(num('Size', brush, 'size', 1, 4000, 'Brush size in pixels of the composition ([ and ])', 'px'), num('Hardness', brush, 'hard', 0, 100, 'How firm the edge of the brush is', '%'), num('Opacity', brush, 'opacity', 1, 100, 'How much one stroke lays down (number keys: 5 = 50%)', '%'));
         if (l) items.push(h('span', { class: 'muted ly-what' }, l.type === 'paint' && target !== 'mask' ? `paints on “${l.name}”` : `paints the mask of “${l.name}”: dark hides, light reveals`));
+      } else if (tool === 'stamp') {
+        items.push(num('Size', brush, 'size', 1, 4000, 'Brush size in pixels of the composition ([ and ])', 'px'), num('Hardness', brush, 'hard', 0, 100, '', '%'), num('Opacity', brush, 'opacity', 1, 100, '', '%'),
+          h('span', { class: 'muted ly-what' }, cloneSrc ? 'paint to copy from the marked place — Alt-click sets another' : 'Alt-click the place to copy from, then paint'));
+      } else if (tool === 'heal') {
+        items.push(num('Size', brush, 'size', 1, 4000, 'Brush size in pixels of the composition ([ and ])', 'px'),
+          PJ.Enhance && PJ.Enhance.available() ? UI.checkbox('AI model', opt.healAI, (v) => { opt.healAI = v; Cat.setPref('layers.healAI', v); }).el : null,
+          h('span', { class: 'muted ly-what' }, 'paint over what should go: it is filled in from its surroundings, on a layer of its own above a photo'));
       } else if (tool === 'quick') {
         items.push(num('Size', quick, 'size', 4, 2000, 'Brush size in pixels of the composition ([ and ])', 'px'), num('Tolerance', opt, 'tol', 0, 255, 'How far the selection spreads into colours unlike those under the brush'),
           UI.checkbox('Refine edges', opt.refine, (v) => { opt.refine = v; }).el, h('span', { class: 'muted ly-what' }, 'brush over what to select — Alt takes away'));
@@ -1412,7 +1779,7 @@
         historyPanel,
         h('div', { class: 'panel' }, h('div', { class: 'ph' }, icon('circle-info'), h('span', null, 'Keys')),
           h('div', { class: 'pb muted ly-keys' },
-            ...[['V', 'move'], ['M', 'select a rectangle'], ['L', 'lasso'], ['W', 'quick selection'], [UI.keys('Shift+W'), 'magic wand'], ['B / E', 'brush / eraser'], ['G', 'paint bucket'], ['T', 'text'], ['I', 'eyedropper'], ['X / D', 'switch colours / black and white'], ['[ ]', 'brush size'],
+            ...[['V', 'move'], ['M', 'select a rectangle'], ['L', 'lasso'], ['W', 'quick selection'], [UI.keys('Shift+W'), 'magic wand'], ['B / E', 'brush / eraser'], ['J / S', 'spot healing / clone stamp'], ['G', 'paint bucket'], ['T', 'text'], ['I', 'eyedropper'], ['X / D', 'switch colours / black and white'], ['[ ]', 'brush size'],
               [UI.keys('Ctrl+D'), 'deselect'], [UI.keys('Ctrl+J'), 'copy to a new layer'], [UI.keys('Ctrl+E'), 'merge down'], [UI.keys('Alt+Backspace'), 'fill'], ['Space', 'move the view']].map(([k, t]) => h('div', null, h('b', null, k), ' ', t)))));
     }
     const colorPane = h('div', { class: 'toolpane ly-colorpane' }), propsPane = h('div', { class: 'toolpane' }), layersPane = h('div', { class: 'toolpane ly-layers' });
@@ -1570,6 +1937,21 @@
       if (o.format === 'jpeg' && (!d.bg || d.bg === 'transparent')) {
         const c = Dec.makeCanvas(canvas.width, canvas.height), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(canvas, 0, 0); canvas = c;
       }
+      if (o.ai2x && PJ.Enhance) {
+        // twice the size, the detail drawn in by the upscaling model (js/enhance.js)
+        if (canvas.width * 2 > 16000 || canvas.height * 2 > 16000 || canvas.width * canvas.height * 4 > 200e6) throw new Error('The composition is too large to enlarge 2× (the result would exceed 16,000 pixels on a side)');
+        const kind = o.ai2x === 'hq' ? 'upscaleHQ' : 'upscale';
+        if ((await PJ.Enhance.missing(kind)).length) throw new Error('AI upscaling is not installed');
+        const id = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
+        const up = await PJ.Enhance.run(kind, { width: id.width, height: id.height, data: id.data, channels: 4, max: 255 }, { out: 2, signal, onProgress: (f, t) => onProgress && onProgress(0.6 + 0.3 * f, 'enlarging, tile ' + t) });
+        PJ.Enhance.release();
+        if (!up) return null;
+        // (the model sees colour only: what was transparent stays so, enlarged the plain way)
+        const big = Dec.makeCanvas(up.width, up.height), bx = big.getContext('2d');
+        bx.putImageData(new ImageData(up.data, up.width, up.height), 0, 0);
+        if (!d.bg || d.bg === 'transparent') { bx.globalCompositeOperation = 'destination-in'; bx.imageSmoothingQuality = 'high'; bx.drawImage(canvas, 0, 0, up.width, up.height); bx.globalCompositeOperation = 'source-over'; }
+        canvas = big;
+      }
       onProgress && onProgress(0.92, 'writing the file');
       const bytes = await encode(canvas, o.format, o.quality || 92), ext = { jpeg: 'jpg', png: 'png', tiff: 'tif' }[o.format];
       const name = String(o.name || d.name).replace(/[\\/:*?"<>|]+/g, '_').trim() || 'composition';
@@ -1593,12 +1975,19 @@
       const folderLabel = h('span', { class: 'mono', style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, color: 'var(--text-2)' } }, o.folder);
       const choose = h('button', { class: 'btn sm', onclick: async () => { const dir = await API.chooseDirectory(o.folder); if (dir) { o.folder = dir; folderLabel.textContent = dir; } } }, icon('folder-open'), 'Choose…');
       const qf = field('Quality', q); qf.style.display = o.format === 'jpeg' ? '' : 'none';
+      const canUp = !!(PJ.Enhance && PJ.Enhance.available());
+      const size = h('select', null, h('option', { value: '1' }, `${doc.w} × ${doc.h} (as it is)`), canUp ? h('option', { value: '2' }, `${doc.w * 2} × ${doc.h * 2} — enlarged 2× with AI upscaling (fast)`) : null,
+        canUp ? h('option', { value: 'hq' }, `${doc.w * 2} × ${doc.h * 2} — enlarged 2× with AI upscaling (best quality, slow)`) : null);
+      o.ai2x = false; size.addEventListener('change', () => { o.ai2x = size.value === '2' ? true : size.value === 'hq' ? 'hq' : false; });
       UI.modal({
         title: `Export “${doc.name}”`, icon: 'file-export', wide: true,
-        body: h('div', null, h('div', { class: 'form-grid' }, field('File name', name), h('div', { class: 'field' }, h('span', null, 'Folder'), h('div', { class: 'row' }, folderLabel, choose)), field('Format', fmt), qf),
+        body: h('div', null, h('div', { class: 'form-grid' }, field('File name', name), h('div', { class: 'field' }, h('span', null, 'Folder'), h('div', { class: 'row' }, folderLabel, choose)), field('Format', fmt), qf, field('Size', size)),
           h('div', { class: 'row', style: { gap: '18px', marginTop: '8px' } }, UI.checkbox('Add the picture to the catalog', o.add, (v) => { o.add = v; }).el, UI.checkbox('Show it in the file manager', o.reveal, (v) => { o.reveal = v; }).el),
           h('div', { class: 'muted', style: { marginTop: '10px' } }, `${doc.w} × ${doc.h} pixels, made from the photos at full size with their Develop settings.`)),
-        buttons: [{ label: 'Cancel' }, { label: 'Export', primary: true, icon: 'file-export', onClick: () => { Cat.setPref('layers.export', { format: o.format, quality: o.quality, add: o.add, reveal: o.reveal, folder: o.folder }); runExport(o); } }]
+        buttons: [{ label: 'Cancel' }, { label: 'Export', primary: true, icon: 'file-export', onClick: async () => {
+          if (o.ai2x && !(await PJ.Enhance.ensure(o.ai2x === 'hq' ? 'upscaleHQ' : 'upscale'))) return false;        // its files are downloaded first, after asking
+          Cat.setPref('layers.export', { format: o.format, quality: o.quality, add: o.add, reveal: o.reveal, folder: o.folder }); runExport(o);
+        } }]
       });
     }
     async function runExport(o) {
@@ -1637,7 +2026,7 @@
       el, left, right, topbar, bottombar, show, onKey, storeKeys, newFromPhotos, exportTo, renderFull, open, menus, addDoc,
       get doc() { return doc; }, get tool() { return tool; }, setTool, addPhoto, addPaint, addFill, addText, addAdjust, select: (id) => { selId = id; renderLayers(); renderProps(); redraw(); }, sel,
       undo: doUndo, redo: doRedo, commit, redraw, draw, subjectMask, invertMask, addMask, maskOf, pixOf, view, comps, setColors, colors: () => [fg, bg], brush, opt,
-      selectRect: (x, y, w, hgt, mode) => select((c) => c.fillRect(x, y, w, hgt), mode || 'new'), selectAll, selectInverse, deselect: dropSelection, selection: () => selc, selectionBox, wandAt, quickStroke, quick,
+      selectRect: (x, y, w, hgt, mode) => select((c) => c.fillRect(x, y, w, hgt), mode || 'new'), selectAll, selectInverse, deselect: dropSelection, selection: () => selc, selectionBox, wandAt, quickStroke, quick, contentFill, healStroke, stampStroke, copySel, paste, modifySelection, strokeSelection, rotateCanvas, flipCanvas, resizeImage, contextItems, fillDialog,
       fillWith, clearSelection, bucketAt, gradientFromTo, strokeThrough, layerViaCopy, mergeDown, flatten, stampVisible, cropToSelection, styleDialog, setStyle,
       setTarget: (t) => { target = t; renderLayers(); }, working: () => working, history: () => ({ labels: hist.map(e => e.label), at: hi }), goto, preview: () => comp
     };

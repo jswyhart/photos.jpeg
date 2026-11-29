@@ -177,5 +177,5 @@
   }
   const hasFill = (settings) => ((settings && settings.spots) || []).some(sp => sp.mode === 'fill');
 
-  global.PJ.Fill = { create, ready, ensure, retarget, hasFill, key, _test: { compute, distToStroke } };
+  global.PJ.Fill = { create, ready, ensure, retarget, hasFill, key, inpaint: run, _test: { compute, distToStroke } };
 })(window);

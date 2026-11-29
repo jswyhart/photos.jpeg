@@ -16,6 +16,21 @@ nafnet-sidd-width32-h.onnx   (58.8 MB)
     The SIDD photos the model learned from have their own terms of use (research); that concerns the
     training data, not this file's licence.
 
+migan.onnx   (28.2 MB)
+    MI-GAN, 512 × 512, trained on Places2 — "MI-GAN: A Simple Baseline for Image Inpainting on Mobile
+    Devices", Sargsyan et al. (Picsart AI Research), https://github.com/Picsart-AI-Research/MI-GAN — MIT licence.
+    The authors' own ONNX file, unchanged, from https://huggingface.co/andraniksargsyan/migan (migan.onnx):
+    inputs "image" (bytes, 1×3×H×W, RGB) and "mask" (bytes, 1×1×H×W, 255 = known, 0 = to be made up),
+    output "result" (bytes, 1×3×H×W).
+    Used for Layers → Content-Aware Fill (AI model) and the spot healing brush's "AI model" option.
+
+realesrgan-x4plus.onnx   (63.9 MB)
+    Real-ESRGAN x4plus (RRDBNet, 16.7 M parameters) by Xintao Wang et al. —
+    https://github.com/xinntao/Real-ESRGAN — BSD 3-Clause licence.
+    ONNX export of the official weights from https://huggingface.co/jonathanst29/tinier-upscale-models
+    (fp32, opset 17, any size; input 1×3×h×w in 0…1, output 1×3×4h×4w).
+    Used for the export size "Enlarge 2× with AI upscaling (best quality, slow)".
+
 ort.webgpu.min.mjs, ort-wasm-simd-threaded.asyncify.mjs, ort-wasm-simd-threaded.asyncify.wasm   (28.9 MB)
     ONNX Runtime Web 1.31.1, the build that runs models on the graphics card through WebGPU —
     https://github.com/microsoft/onnxruntime — MIT licence (src/vendor/ml/onnxruntime-LICENSE.txt).

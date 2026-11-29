@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+**New**
+- Layers: content-aware fill by an AI model — Edit → Content-Aware Fill (AI model), Edit → Fill…, and an "AI model" tick on the Spot Healing brush. A small fill model (MI-GAN, 28 MB; an optional download the first time, run on the graphics card) makes up what belongs in the hole. The ordinary Content-Aware Fill stays the default: the model works on a 512-pixel piece, so large fills come out soft, and it can go wrong on big objects at the edge of the picture
+- AI upscaling, best quality: a second, much larger upscaling model (Real-ESRGAN x4plus, 64 MB, optional download) in Export and in the Layers export — finer detail, but several minutes for a large photo even on a fast graphics card
+- Layers: content-aware fill — select something and Edit → Content-Aware Fill (Shift+Backspace) replaces it with material made from its surroundings; the Spot Healing brush (J) does the same for what is painted over. Over a photo the result goes onto a layer of its own
+- Layers: a Clone Stamp (S): Alt-click where to copy from, then paint
+- Layers: right-click menus — on the picture (what can be done with the selection, or with the layer under the pointer), and with a painting tool the brush's size, hardness and opacity at the pointer
+- Layers: Cut, Copy, Copy Merged and Paste; Edit → Fill… and Stroke…; Select → Expand, Contract and Feather; Image → Image Size, Rotate 90° and Flip Canvas
+- Layers: Export can enlarge the picture 2× with AI upscaling
+
 ## 2.6.1
 
 **New**

@@ -212,7 +212,7 @@
       case 'wh': s = Math.min(o.width / w, o.height / hgt); break;
       case 'mp': s = Math.sqrt((o.mp * 1e6) / (w * hgt)); break;
       case 'percent': s = o.percent / 100; break;
-      case 'ai2x': return [w * 2, hgt * 2];          // enlarged by the upscaling model (js/enhance.js)
+      case 'ai2x': case 'ai2xhq': return [w * 2, hgt * 2];          // enlarged by an upscaling model (js/enhance.js)
       default: s = 1;
     }
     if (o.dontEnlarge) s = Math.min(1, s);
@@ -428,13 +428,14 @@
         } else {
           // the canvas steps (resize, sharpening, watermark) work on the numbers as they are; encode() knows which space they are in
           let canvas = E.toCanvas(Object.assign({}, res, { space: 'srgb' }));
-          if (o.resize === 'ai2x') {
+          if (o.resize === 'ai2x' || o.resize === 'ai2xhq') {
+            const upKind = o.resize === 'ai2xhq' ? 'upscaleHQ' : 'upscale';
             // twice the size, the detail drawn in by the upscaling model; too large a result, or no model, leaves the size as it is
             const En = PJ.Enhance, big = canvas.width * 2 > 16000 || canvas.height * 2 > 16000 || canvas.width * canvas.height * 4 > 200e6;
-            if (!En || big || (await En.missing('upscale')).length) warnings.push(big ? 'A photo was too large to enlarge 2× (the result would exceed 16,000 pixels on a side) — exported at its own size' : 'AI upscaling is not installed — exported at the photos\' own size');
+            if (!En || big || (await En.missing(upKind)).length) warnings.push(big ? 'A photo was too large to enlarge 2× (the result would exceed 16,000 pixels on a side) — exported at its own size' : 'AI upscaling is not installed — exported at the photos\' own size');
             else {
               const id = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height);
-              const up = await En.run('upscale', { width: id.width, height: id.height, data: id.data, channels: 4, max: 255 }, { out: 2, signal: o.signal, onProgress: (f, t) => { step(0.7 + 0.14 * f); if (o.onDetail) o.onDetail('Enlarging, tile ' + t); } });
+              const up = await En.run(upKind, { width: id.width, height: id.height, data: id.data, channels: 4, max: 255 }, { out: 2, signal: o.signal, onProgress: (f, t) => { step(0.7 + 0.14 * f); if (o.onDetail) o.onDetail('Enlarging, tile ' + t); } });
               if (o.onDetail) o.onDetail('');
               if (!up) { results.push({ photo: p, ok: false, skipped: true }); E.dropFull(); continue; }      // cancelled
               const c2 = Dec.makeCanvas(up.width, up.height);
@@ -595,7 +596,7 @@
         vidNote) : null,
       h('div', { class: 'section-title' }, 'Image sizing'),
       h('div', { class: 'form-grid' },
-        field('Resize to fit', sel('resize', [['none', 'Original size'], ['long', 'Long edge'], ['short', 'Short edge'], ['wh', 'Width & height'], ['mp', 'Megapixels'], ['percent', 'Percentage'], ...(PJ.Enhance && PJ.Enhance.available() ? [['ai2x', 'Enlarge 2× with AI upscaling']] : [])])),
+        field('Resize to fit', sel('resize', [['none', 'Original size'], ['long', 'Long edge'], ['short', 'Short edge'], ['wh', 'Width & height'], ['mp', 'Megapixels'], ['percent', 'Percentage'], ...(PJ.Enhance && PJ.Enhance.available() ? [['ai2x', 'Enlarge 2× with AI upscaling (fast)'], ['ai2xhq', 'Enlarge 2× with AI upscaling (best quality, slow)']] : [])])),
         h('div', { class: 'field' }, h('span', null, 'Size'), rzBox),
         h('div', { class: 'full' }, chk('dontEnlarge', "Don't enlarge"), preview)),
       h('div', { class: 'section-title' }, 'Output sharpening'),
@@ -615,7 +616,7 @@
       tiffField.style.display = o.format === 'tiff' ? '' : 'none';
       metaField.style.display = ['jpeg', 'jxl'].includes(o.format) ? '' : 'none';
       subTxt.disabled = !o.useSub; subTxt.style.opacity = o.useSub ? 1 : 0.45;
-      rzBox.replaceChildren(rzInputs[o.resize] || h('span', { class: 'muted' }, o.resize === 'ai2x' ? 'Twice the width and height. Best on clean, sharp photos; grain is smoothed away.' : 'Full resolution'));
+      rzBox.replaceChildren(rzInputs[o.resize] || h('span', { class: 'muted' }, o.resize === 'ai2x' ? 'Twice the width and height. Best on clean, sharp photos; grain is smoothed away.' : o.resize === 'ai2xhq' ? 'Twice the width and height, by a much larger model: finer detail, several times slower (64 MB, downloaded the first time).' : 'Full resolution'));
       wmBox.style.display = o.wm ? '' : 'none';
       const isLogo = o.wmKind === 'image';
       for (const f of [wmTextField, wmColorField, wmSizeField]) f.style.display = isLogo ? 'none' : '';
@@ -643,7 +644,7 @@
       footerLeft: presetSel,
       buttons: [{ label: 'Cancel' }, { label: 'Export', primary: true, icon: 'file-export', onClick: async () => {
         // the upscaling model and its runtime are downloaded first (after asking); without them the dialog stays open
-        if (o.resize === 'ai2x' && PJ.Enhance && !(await PJ.Enhance.ensure('upscale'))) return false;
+        if ((o.resize === 'ai2x' || o.resize === 'ai2xhq') && PJ.Enhance && !(await PJ.Enhance.ensure(o.resize === 'ai2xhq' ? 'upscaleHQ' : 'upscale'))) return false;
         run(photos, o);
       } }]
     });

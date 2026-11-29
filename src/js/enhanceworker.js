@@ -9,7 +9,9 @@
  * from the data folder once they have been downloaded (enhance.js asks).
  *
  * in:  { id, file, input: Float32Array, dims: [1, 3, h, w], device: 'gpu' | 'igpu' | 'cpu' }
- * out: { id, data: Float32Array, dims, backend: 'webgpu' | 'wasm', adapter } or { id, error }
+ *      or, for a model with several inputs or whole-number ones (the fill model takes a picture and a mask as bytes):
+ *      { id, file, inputs: [{ type: 'uint8' | 'float32', data, dims }, …] in the model's own order, device }
+ * out: { id, data: Float32Array (Uint8Array from a model that answers in bytes), dims, backend: 'webgpu' | 'wasm', adapter } or { id, error }
  *      { id, op: 'drop' } forgets the loaded models (their memory on the graphics card is given back)
  * ===================================================================== */
 const base = new URL('../vendor/ml/', import.meta.url).href;
@@ -67,9 +69,12 @@ self.onmessage = (ev) => {
         return;
       }
       const ort = await runtime(m.device), { s, backend } = await session(m.file, m.device);
-      const out = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', m.input, m.dims) });
+      const feeds = {};
+      if (m.inputs) m.inputs.forEach((x, i) => { feeds[s.inputNames[i]] = new ort.Tensor(x.type || 'float32', x.data, x.dims); });
+      else feeds[s.inputNames[0]] = new ort.Tensor('float32', m.input, m.dims);
+      const out = await s.run(feeds);
       const t = out[s.outputNames[0]];
-      const data = new Float32Array(t.data);
+      const data = t.data instanceof Uint8Array ? new Uint8Array(t.data) : new Float32Array(t.data);
       const dims = Array.from(t.dims);
       if (t.dispose) try { t.dispose(); } catch (_) { }
       self.postMessage({ id: m.id, data, dims, backend, adapter: backend === 'webgpu' ? adapterName : '' }, [data.buffer]);

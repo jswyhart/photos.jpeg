@@ -21,6 +21,8 @@ static class Models
         ["realesr-general-x4v3.onnx"] = (4866396, "924ebad6532777303582d4ce7811849b88869231a3ae7093e0f21200249df8d5"),
         // AI noise reduction and the graphics-card runtime (the files of Extra, below)
         ["nafnet-sidd-width32-h.onnx"] = (58834928, "16bd968f41c22d8de75b9f1221a193ee38be1f891a80d6ae9d3cde12e20b4fd7"),
+        ["migan.onnx"] = (29546882, "593eba0b7e04730f1b61c0a3cbca68d97d8d6a7ff5c6a44a7b9d7fcd880fc5ae"),
+        ["realesrgan-x4plus.onnx"] = (67051618, "4ed6a45a8185bde6c8d7c7790a6e80e3c5b9f608946f634021068dd0fd0473c8"),
         ["ort.webgpu.min.mjs"] = (70742, "329cd956772397a1aedd668e911195d39afefb182f6fc14aafa4f08ac8d8f379"),
         ["ort-wasm-simd-threaded.asyncify.mjs"] = (53457, "59cf781530e1a16df2a291d78798e3ec1152467edaec402d6f9599d85047c302"),
         ["ort-wasm-simd-threaded.asyncify.wasm"] = (28747738, "ca319e9539cd0f1e291cf56074760121eaf39650f5dbf84b6e52c07f4b2944ec"),
@@ -30,7 +32,7 @@ static class Models
     /// always downloaded on first use — from the repository's "models" folder, which is not part of the app.
     static readonly HashSet<string> Extra = new(StringComparer.OrdinalIgnoreCase)
     {
-        "nafnet-sidd-width32-h.onnx", "ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm",
+        "nafnet-sidd-width32-h.onnx", "migan.onnx", "realesrgan-x4plus.onnx", "ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm",
     };
 
     const string DefaultBase = "https://raw.githubusercontent.com/jswyhart/photos.jpeg/main/src/vendor/ml/";

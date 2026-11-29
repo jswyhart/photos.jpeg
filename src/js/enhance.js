@@ -5,6 +5,8 @@
  * run on this computer's graphics card (js/enhanceworker.js):
  *   denoise   NAFNet (SIDD, width 32)   noisy photo → clean photo, same size
  *   upscale   Real-ESRGAN general x4v3  photo → 4× larger (used at 2×)
+ *   upscaleHQ Real-ESRGAN x4plus        the same, by a much larger network: finer detail, several times slower
+ *   inpaint   MI-GAN (Places2, 512)     a picture with a hole → the hole filled in
  * A photo is worked through in overlapping tiles, so its size does not
  * matter and the graphics card's memory is never asked for much.
  *
@@ -21,7 +23,9 @@
   const RUNTIME = ['ort.webgpu.min.mjs', 'ort-wasm-simd-threaded.asyncify.mjs', 'ort-wasm-simd-threaded.asyncify.wasm'];
   const KINDS = {
     denoise: { file: 'nafnet-sidd-width32-h.onnx', scale: 1, mult: 16, tile: 512, halo: 24, name: 'AI noise reduction' },
-    upscale: { file: 'realesr-general-x4v3.onnx', scale: 4, mult: 1, tile: 256, halo: 12, name: 'AI upscaling' }
+    upscale: { file: 'realesr-general-x4v3.onnx', scale: 4, mult: 1, tile: 256, halo: 12, name: 'AI upscaling' },
+    upscaleHQ: { file: 'realesrgan-x4plus.onnx', scale: 4, mult: 1, tile: 192, halo: 16, name: 'AI upscaling (best quality)' },
+    inpaint: { file: 'migan.onnx', name: 'AI fill' }
   };
   /** 'gpu' (the fast graphics card), 'igpu' (the power-saving one) or 'cpu'. */
   const device = () => Cat.pref('ai.device', 'gpu');
@@ -141,5 +145,20 @@
     return { width: OW, height: OH, data: out, channels: C, max, backend, adapter, ms: performance.now() - t0 };
   }
 
-  global.PJ.Enhance = { KINDS, RUNTIME, missing, ensure, run, release, reset, available, device };
+  /**
+   * Fill a hole with the fill model. img: { width, height, data RGBA } (the model was made for 512 × 512);
+   * hole: Uint8Array, 1 where the picture is to be made up. Resolves to { data: Uint8ClampedArray RGBA, backend, adapter, ms }.
+   */
+  async function inpaint(img, hole) {
+    const W = img.width, H = img.height, N = W * H, d = img.data, image = new Uint8Array(3 * N), mask = new Uint8Array(N);
+    for (let p = 0, i = 0; p < N; p++, i += 4) { image[p] = d[i]; image[N + p] = d[i + 1]; image[2 * N + p] = d[i + 2]; mask[p] = hole[p] ? 0 : 255; }      // the mask says what is known
+    const t0 = performance.now();
+    const r = await ask({ file: KINDS.inpaint.file, inputs: [{ type: 'uint8', data: image, dims: [1, 3, H, W] }, { type: 'uint8', data: mask, dims: [1, 1, H, W] }], device: device() }, [image.buffer, mask.buffer]);
+    if (r.dims[2] !== H || r.dims[3] !== W) throw new Error(`The fill model gave ${r.dims[3]} × ${r.dims[2]} for ${W} × ${H}`);
+    const out = new Uint8ClampedArray(N * 4), o = r.data;
+    for (let p = 0, i = 0; p < N; p++, i += 4) { out[i] = o[p]; out[i + 1] = o[N + p]; out[i + 2] = o[2 * N + p]; out[i + 3] = 255; }
+    return { data: out, backend: r.backend, adapter: r.adapter, ms: performance.now() - t0 };
+  }
+
+  global.PJ.Enhance = { KINDS, RUNTIME, missing, ensure, run, inpaint, release, reset, available, device };
 })(window);

@@ -6,8 +6,16 @@ import { createHash } from 'node:crypto';
 const port = process.env.PJ_TEST_PORT || 9344, media = process.env.PJ_TEST_MEDIA, outDir = process.env.PJ_TEST_OUT;
 const filter = (process.env.PJ_TEST_FILTER || '').toLowerCase(), phase = process.argv[2] || 'main';
 
-const targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-const ws = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
+// The editor's own page, once it is there: on a busy computer the window can still be on its first, empty page
+// when the debugging port already answers.
+const nap = (ms) => new Promise(r => setTimeout(r, ms));
+let target = null;
+for (let i = 0; i < 120 && !target; i++) {
+  try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page' && /index\.html/.test(t.url)); } catch (_) { }
+  if (!target) await nap(500);
+}
+if (!target) { console.log('The app did not open the editor within a minute'); process.exit(1); }
+const ws = new WebSocket(target.webSocketDebuggerUrl);
 let seq = 0; const waits = new Map();
 ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && waits.has(m.id)) { waits.get(m.id)(m); waits.delete(m.id); } };
 await new Promise(r => ws.onopen = r);
@@ -17,6 +25,11 @@ async function page(fn, ...args) {
   const r = await send('Runtime.evaluate', { expression: `(${fn.toString()})(...${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true });
   if (r.result.exceptionDetails) throw new Error((r.result.exceptionDetails.exception && r.result.exceptionDetails.exception.description) || r.result.exceptionDetails.text);
   return r.result.result.value;
+}
+for (let i = 0; i < 120; i++) {      // … and the editor in it, started
+  const r = await send('Runtime.evaluate', { expression: `typeof PJ === 'object' && !!PJ.App && document.readyState === 'complete'`, returnByValue: true });
+  if (r.result && r.result.result && r.result.result.value === true) break;
+  await nap(500);
 }
 const assert = (cond, what) => { if (!cond) throw new Error(what); };
 const near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: expected about ${b}, got ${a}`);
@@ -1079,6 +1092,78 @@ test('layers: the magic wand takes a grainy area whole and follows its edge; qui
   assert(near4(r.quick, [100, 80, 200, 140], 5) && near4(r.afterTakingAwayOutside, [100, 80, 200, 140], 5) && r.afterTakingAway, 'quick selection: ' + JSON.stringify(r));
   assert(r.keyW === 'quick' && r.keyShiftW === 'wand', 'the keys: ' + JSON.stringify(r));
   return `holes ${r.oldHoles} → ${r.holes} → ${r.filled}, area ${(r.area * 100).toFixed(1)}% of the true one`;
+});
+
+test('layers: content-aware fill, clone stamp, copy and paste, changing the selection, an outline, turning the picture, right-click', async () => {
+  const r = await page(async () => {
+    const App = PJ.App, Cat = PJ.Catalog, L = App.layers, out = {}, had = Cat.state.comps.length;
+    App.setModule('layers');
+    L.open(L.addDoc('Tools test', 400, 300, '#ffffff'));
+    const px = (x, y) => { L.draw(); return Array.from(L.preview().getContext('2d', { willReadFrequently: true }).getImageData(x, y, 1, 1).data.slice(0, 3)); };
+    L.addPaint(); L.fillWith('#2050c0');
+    L.selectRect(180, 130, 40, 40); L.fillWith('#ff0000'); L.deselect(); out.spot = px(200, 150);
+    // a red square on blue: selected with a little room and filled from its surroundings, it is gone
+    L.selectRect(170, 120, 60, 60); out.menu = L.contextItems().map(i => i === '-' ? '-' : i.label);
+    await L.contentFill(); L.deselect(); out.filled = px(200, 150); out.around = px(120, 150);
+    // the clone stamp carries a place of the picture to another
+    L.selectRect(40, 40, 30, 30); L.fillWith('#ff0000'); L.deselect();
+    L.brush.size = 24; L.brush.hard = 100; L.brush.opacity = 100;
+    await L.stampStroke([55, 55], [[320, 230]]); out.stamped = px(320, 230); out.besideStamp = px(350, 230);
+    // copy and paste: the selected part on a layer of its own
+    L.selectRect(40, 40, 30, 30); await L.copySel(false); L.paste();
+    const p = L.sel(); out.pasted = [p.type, Math.round(p.w), Math.round(p.h), Math.round(p.x), Math.round(p.y)]; p.x = 300; p.y = 60; L.commit('Move'); out.pastedAt = px(300, 60);
+    // the selection made larger and smaller; a line along it
+    L.selectRect(100, 100, 100, 100); L.modifySelection('expand', 10); out.expanded = L.selectionBox(); L.modifySelection('contract', 20); out.contracted = L.selectionBox();
+    L.selectRect(100, 180, 100, 60); L.setColors('#00ff00', '#ffffff'); L.strokeSelection(8); L.deselect(); out.line = px(100, 210); out.inside = px(150, 210);
+    // the whole picture turned a quarter clockwise: what was at (55, 55) is at (300 − 55, 55)
+    out.before = px(55, 55); L.rotateCanvas(true); out.size = [L.doc.w, L.doc.h]; out.turned = px(245, 55);
+    L.resizeImage(0.5); out.half = [L.doc.w, L.doc.h]; out.turnedHalf = px(122, 27);
+    L.onKey({ key: 'j' }); out.keyJ = L.tool; L.onKey({ key: 's' }); out.keyS = L.tool; L.setTool('move');
+    out.labels = L.history().labels;
+    Cat.state.comps.length = had; L.open(Cat.state.comps[0] || null); await Cat.save(); App.runCommand('library');
+    return out;
+  });
+  const is = (a, b, t) => a.every((v, i) => Math.abs(v - b[i]) <= (t || 6)), blue = [32, 80, 192], red = [255, 0, 0];
+  assert(is(r.spot, red) && is(r.filled, blue, 14) && is(r.around, blue), 'content-aware fill must take the square away: ' + JSON.stringify(r));
+  assert(r.menu.includes('Content-Aware Fill') && r.menu.includes('Deselect') && r.menu.includes('Expand…'), 'the right-click menu with a selection: ' + JSON.stringify(r.menu));
+  assert(is(r.stamped, red) && is(r.besideStamp, blue), 'the clone stamp: ' + JSON.stringify(r));
+  assert(r.pasted[0] === 'paint' && r.pasted[1] === 30 && r.pasted[2] === 30 && r.pasted[3] === 55 && r.pasted[4] === 55 && is(r.pastedAt, red), 'copy and paste: ' + JSON.stringify(r));
+  const box = (b, w, t) => b && b.every((v, i) => Math.abs(v - w[i]) <= t);
+  assert(box(r.expanded, [90, 90, 120, 120], 4) && box(r.contracted, [110, 110, 80, 80], 5), 'expand and contract: ' + JSON.stringify(r));
+  assert(is(r.line, [0, 255, 0], 20) && is(r.inside, blue), 'a line along the selection: ' + JSON.stringify(r));
+  assert(is(r.before, red) && r.size[0] === 300 && r.size[1] === 400 && is(r.turned, red) && r.half[0] === 150 && r.half[1] === 200 && is(r.turnedHalf, red, 12), 'turning and resizing the picture: ' + JSON.stringify(r));
+  assert(r.keyJ === 'heal' && r.keyS === 'stamp' && ['Content-aware fill', 'Clone stamp', 'Paste', 'Stroke', 'Rotate 90° clockwise', 'Image size'].every(x => r.labels.includes(x)), 'keys and history: ' + JSON.stringify(r));
+});
+
+test('AI fill and the best-quality upscaler: the fill model takes a thing out of a layered picture; the larger network enlarges', async () => {
+  const r = await page(async () => {
+    const En = PJ.Enhance, App = PJ.App, Cat = PJ.Catalog, L = App.layers, out = {}, had = Cat.state.comps.length;
+    if (!En || !En.available()) return { skipped: 'not offered on this platform' };
+    if ((await En.missing('inpaint')).length || (await En.missing('upscaleHQ')).length) return { skipped: 'the model files are not installed' };
+    App.setModule('layers');
+    L.open(L.addDoc('AI fill test', 400, 300, '#ffffff'));
+    const px = (x, y) => { L.draw(); return Array.from(L.preview().getContext('2d', { willReadFrequently: true }).getImageData(x, y, 1, 1).data.slice(0, 3)); };
+    L.addPaint(); L.fillWith('#2050c0');
+    L.selectRect(180, 130, 40, 40); L.fillWith('#ff0000'); L.deselect(); out.spot = px(200, 150);
+    L.selectRect(165, 115, 70, 70); await L.contentFill(null, null, 'ai'); L.deselect();
+    out.filled = px(200, 150); out.around = px(60, 60); out.layers = L.doc.layers.map(l => l.name); out.labels = L.history().labels;
+    Cat.state.comps.length = had; L.open(Cat.state.comps[0] || null); await Cat.save(); App.runCommand('library');
+    // the larger upscaler: twice the size, still the same picture
+    const W = 96, H = 80, n = W * H, d = new Uint8ClampedArray(n * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const q = (y * W + x) * 4; d[q] = 60 + x; d[q + 1] = 90 + y; d[q + 2] = x > 50 ? 200 : 120; d[q + 3] = 255; }
+    const up = await En.run('upscaleHQ', { width: W, height: H, data: d, channels: 4, max: 255 }, { out: 2 });
+    let mu = 0, mo = 0; for (let i = 0; i < up.data.length; i += 4) mu += up.data[i]; for (let i = 0; i < d.length; i += 4) mo += d[i];
+    out.up = [up.width, up.height]; out.upMean = Math.abs(mu / (up.data.length / 4) - mo / n); out.backend = up.backend;
+    En.release();
+    return out;
+  });
+  if (r.skipped) return 'skipped (' + r.skipped + ')';
+  const f = r.filled;
+  assert(r.spot[0] > 240 && f[0] < 110 && f[2] > 130 && f[2] > f[0] + 60, 'the red square must be gone: ' + JSON.stringify(r));
+  assert(Math.abs(r.around[0] - 32) < 6 && Math.abs(r.around[2] - 192) < 6, 'the rest of the picture must be left alone: ' + JSON.stringify(r));
+  assert(r.layers.length === 1 && r.labels.includes('AI fill'), 'the fill goes into the painted layer, and into the history: ' + JSON.stringify(r));
+  assert(r.up[0] === 192 && r.up[1] === 160 && r.upMean < 5, 'the best-quality upscaler: ' + JSON.stringify(r));
+  return `filled to ${f.join(', ')}; enlarged to ${r.up[0]} × ${r.up[1]} on ${r.backend === 'webgpu' ? 'the graphics card' : 'the processor'}`;
 });
 
 test('updates: a newer release is shown with what is new, downloaded and checked; a download that does not match is refused', async () => {
