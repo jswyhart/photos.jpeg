@@ -986,13 +986,11 @@
     }
     function dropSelection() { selc = null; ants = null; clearInterval(antsTimer); antsTimer = 0; if (shown) drawOverlay(); syncBars(); }
     /** After the selection changed: is anything selected, and where is its edge (for the moving outline)? */
-    function selectionChanged() {
-      // (the moving outline is worked out on a copy no larger than the preview)
-      const f = Math.min(1, PREVIEW / Math.max(selc.width, selc.height)), W = Math.max(1, Math.round(selc.width * f)), H = Math.max(1, Math.round(selc.height * f));
+    /** The selection's edge as a bitmap of W × H (the size the picture is shown at): white where the outline runs. Null when nothing is selected. */
+    function edgeOf(W, H) {
       let c = selc;
-      if (f < 1) { c = blank(W, H); const cx = c.getContext('2d', { willReadFrequently: true }); cx.imageSmoothingQuality = 'high'; cx.drawImage(selc, 0, 0, W, H); }
-      const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data;
-      const edge = new ImageData(W, H), e = edge.data;
+      if (W !== selc.width || H !== selc.height) { c = blank(W, H); const cx = c.getContext('2d', { willReadFrequently: true }); cx.imageSmoothingQuality = 'high'; cx.drawImage(selc, 0, 0, W, H); }
+      const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data, edge = new ImageData(W, H), e = edge.data;
       let any = false;
       const on = (x, y) => x >= 0 && y >= 0 && x < W && y < H && d[(y * W + x) * 4 + 3] >= 128;
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -1000,8 +998,22 @@
         any = true;
         if (!on(x - 1, y) || !on(x + 1, y) || !on(x, y - 1) || !on(x, y + 1)) { const i = (y * W + x) * 4; e[i] = e[i + 1] = e[i + 2] = e[i + 3] = 255; }
       }
-      if (!any) return dropSelection();
-      ants = blank(W, H); ants.getContext('2d').putImageData(edge, 0, 0);
+      if (!any) return null;
+      const out = blank(W, H); out.getContext('2d').putImageData(edge, 0, 0);
+      return out;
+    }
+    /** The edge for the picture as it is shown now (sizes are taken in steps, so that zooming does not work it out for every frame). */
+    function antsNow(dpr) {
+      const step = (v, max) => Math.max(16, Math.min(max, Math.round(Math.pow(2, Math.round(Math.log2(Math.max(1, v)) * 8) / 8))));
+      const W = step(doc.w * view.zoom * dpr, Math.min(selc.width, 4096)), H = Math.max(16, Math.min(selc.height, Math.round(W * doc.h / doc.w)));
+      if (!ants || ants.width !== W || ants.height !== H) ants = edgeOf(W, H);
+      return ants;
+    }
+    function selectionChanged() {
+      // (whether anything is selected is told on a copy no larger than the preview)
+      const f = Math.min(1, PREVIEW / Math.max(selc.width, selc.height));
+      ants = edgeOf(Math.max(1, Math.round(selc.width * f)), Math.max(1, Math.round(selc.height * f)));
+      if (!ants) return dropSelection();
       if (!antsTimer) antsTimer = setInterval(() => { antsPhase = (antsPhase + 1) % 8; if (shown && ants) drawOverlay(); }, 140);
       drawOverlay(); syncBars();
     }
@@ -1619,16 +1631,17 @@
     function fillDialog() {
       if (!doc) return;
       const canAi = !!(PJ.Enhance && PJ.Enhance.available());
-      const what = h('select', null, h('option', { value: 'fg' }, 'Foreground colour'), h('option', { value: 'bg' }, 'Background colour'), selc ? h('option', { value: 'aware' }, 'Content-aware (copied from the surroundings)') : null,
-        selc && canAi ? h('option', { value: 'ai' }, 'Content-aware (made up by the small AI model)') : null,
-        selc && canAi ? h('option', { value: 'lama' }, 'Content-aware (made up by the large AI model — best for large areas)') : null,
+      const what = h('select', { style: { width: '100%' } }, h('option', { value: 'fg' }, 'Foreground colour'), h('option', { value: 'bg' }, 'Background colour'), selc ? h('option', { value: 'aware' }, 'Content-aware') : null,
+        selc && canAi ? h('option', { value: 'ai' }, 'Content-aware — small AI model') : null,
+        selc && canAi ? h('option', { value: 'lama' }, 'Content-aware — large AI model') : null,
         h('option', { value: '#000000' }, 'Black'), h('option', { value: '#808080' }, '50% grey'), h('option', { value: '#ffffff' }, 'White'));
       what.value = selc ? 'aware' : 'fg';
       const op = h('input', { type: 'number', min: 1, max: 100, value: 100, style: { width: '80px' } }); op.addEventListener('keydown', e => e.stopPropagation());
       const field = (label, c) => h('label', { class: 'field' }, h('span', null, label), c);
       UI.modal({
         title: 'Fill', icon: 'fill-drip',
-        body: h('div', { class: 'form-grid' }, field('Contents', what), field('Opacity %', op)),
+        body: h('div', null, h('div', { class: 'form-grid' }, field('Contents', what), field('Opacity %', op)),
+          selc ? h('div', { class: 'muted small', style: { marginTop: '10px', lineHeight: 1.5 } }, 'Content-aware copies what is around the selection. The AI models make up what could be there: the small one is quick, the large one (a larger download) does better with large areas.') : null),
         buttons: [{ label: 'Cancel' }, { label: 'OK', primary: true, onClick: () => {
           const v = what.value, a = Math.max(0.01, Math.min(1, (+op.value || 100) / 100));
           if (v === 'aware') contentFill(); else if (v === 'ai' || v === 'lama') contentFill(null, null, v); else fillWith(v === 'fg' ? fg : v === 'bg' ? bg : v, a);
@@ -1690,7 +1703,7 @@
     function contextItems() {
       const M = menus(), find = (menu, starts) => M[menu].find(it => it !== '-' && it.label.startsWith(starts)), l = sel();
       const items = selc
-        ? [find('Select', 'Deselect'), find('Select', 'Inverse'), '-', find('Edit', 'Fill…'), M.Edit.find(it => it !== '-' && it.label === 'Content-Aware Fill'), find('Edit', 'Content-Aware Fill (AI'), find('Edit', 'Stroke'), '-', find('Layer', 'Layer via Copy'), find('Edit', 'Copy'), find('Edit', 'Cut'), find('Edit', 'Paste'), '-',
+        ? [find('Select', 'Deselect'), find('Select', 'Inverse'), find('Select', 'Select and Mask'), '-', find('Edit', 'Fill…'), M.Edit.find(it => it !== '-' && it.label === 'Content-Aware Fill'), find('Edit', 'Content-Aware Fill (AI'), find('Edit', 'Content-Aware Fill (large'), find('Edit', 'Stroke'), '-', find('Layer', 'Layer via Copy'), find('Edit', 'Copy'), find('Edit', 'Cut'), find('Edit', 'Paste'), '-',
           find('Layer', 'Add Mask'), find('Image', 'Crop to Selection'), '-', find('Select', 'Expand'), find('Select', 'Contract'), find('Select', 'Feather')]
         : [find('Edit', 'Paste'), find('Select', 'All'), find('Select', 'Subject'), '-', find('Layer', 'Layer Style'), find('Layer', 'Duplicate Layer'), find('Layer', 'Delete Layer'), find('Layer', 'Rasterize Layer'),
           l && l.type === 'photo' ? { label: 'Edit in Develop', action: () => app.openDevelop(l.photo) } : null, '-', find('Layer', 'Group Layer'), M.Layer.find(it => it !== '-' && /Clipping Mask/.test(it.label)), '-', find('Layer', 'Bring Forward'), find('Layer', 'Send Backward'), find('Layer', 'Merge ')];
@@ -2141,7 +2154,15 @@
 
     /* ---------------- view ---------------- */
     const vp = () => { const r = el.getBoundingClientRect(); return [Math.max(1, r.width), Math.max(1, r.height)]; };
-    const PAL = 40;        // the tool palette's width: the picture is fitted beside it
+    let PAL = 40;          // the tool palette's width: the picture is fitted beside it (72 when it takes two columns)
+    /** One column of tools, or two when the window is too short for one. Returns true when that changed. */
+    function layoutPalette() {
+      const two = el.clientHeight > 0 && el.clientHeight < TOOLS.length * 30 + 84;
+      palette.classList.toggle('two', two);
+      const w = two ? 72 : 40, changed = w !== PAL;
+      PAL = w;
+      return changed;
+    }
     function fit() {
       if (!doc) return;
       const [vw, vh] = vp(), left = PAL + (viewOpt.rulers ? RUL : 0), top = viewOpt.rulers ? RUL : 0;
@@ -2204,7 +2225,7 @@
       if (!doc) return;
       const l = sel();
       // the selection's moving outline: its edge, shown through black and white stripes that walk
-      if (ants && ov.width > 1) {
+      if (ants && selc && ov.width > 1 && antsNow(dpr)) {
         if (!stripes) stripes = Dec.makeCanvas(8, 8);
         const sx = stripes.getContext('2d'); sx.fillStyle = '#fff'; sx.fillRect(0, 0, 8, 8); sx.fillStyle = '#000';
         for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) if (((i + j + antsPhase) & 7) < 4) sx.fillRect(i, j, 1, 1);
@@ -2213,8 +2234,7 @@
         const ax = antsSheet.getContext('2d');
         ax.setTransform(1, 0, 0, 1, 0, 0); ax.globalCompositeOperation = 'source-over'; ax.clearRect(0, 0, antsSheet.width, antsSheet.height);
         ax.imageSmoothingEnabled = false;
-        // (the edge is drawn one screen pixel to each side as well, so that it stays visible when the picture is shown small)
-        for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]]) ax.drawImage(ants, (view.ox + dx) * dpr, (view.oy + dy) * dpr, doc.w * view.zoom * dpr, doc.h * view.zoom * dpr);
+        ax.drawImage(ants, view.ox * dpr, view.oy * dpr, doc.w * view.zoom * dpr, doc.h * view.zoom * dpr);
         ax.globalCompositeOperation = 'source-in'; ax.fillStyle = ax.createPattern(stripes, 'repeat'); ax.fillRect(0, 0, antsSheet.width, antsSheet.height);
         ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(antsSheet, 0, 0); ctx.restore();
       }
@@ -2520,7 +2540,7 @@
       for (const p of ps) addPhoto(p, true, at);
       commit('Add photo'); renderAll();
     });
-    new ResizeObserver(() => { if (shown) { if (view.fit) fit(); else redraw(); } }).observe(el);
+    new ResizeObserver(() => { if (shown) { layoutPalette(); if (view.fit) fit(); else redraw(); } }).observe(el);
 
     /* ---------------- colours ---------------- */
     function setColors(f, b) {
@@ -2698,6 +2718,7 @@
       h('button', { class: 'ly-swap', title: 'Switch the two colours (X)', onclick: () => setColors(bg, fg) }, icon('rotate')),
       h('button', { class: 'ly-reset', title: 'Black and white (D)', onclick: () => setColors('#000000', '#ffffff') }, icon('circle-half-stroke')));
     function renderPalette() {
+      layoutPalette();
       palette.replaceChildren(...TOOLS.map(([id, ic, tip]) => {
         const b = h('button', { class: tool === id ? 'on' : '', title: tip, dataset: { tool: id } }, icon(ic));
         b.addEventListener('click', () => setTool(id));
@@ -2706,10 +2727,12 @@
     }
     const menuBar = h('div', { class: 'ly-menus' }, ['File', 'Edit', 'Image', 'Layer', 'Select', 'View'].map(name => {
       const b = h('button', null, name);
-      b.addEventListener('click', () => { const r = b.getBoundingClientRect(); UI.menu(r.left, r.bottom + 2, menus()[name]); });
+      b.addEventListener('click', () => { const r = b.getBoundingClientRect(); b.blur(); UI.menu(r.left, r.bottom + 2, menus()[name]); });
       return b;
     }));
     const optBar = h('div', { class: 'ly-opts row' });
+    // (a narrow window: the bar scrolls sideways, with the wheel too)
+    optBar.addEventListener('wheel', (e) => { if (optBar.scrollWidth > optBar.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { optBar.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
     topbar.append(menuBar, h('span', { class: 'sep' }), optBar);
     function renderOptions() {
       const num = (label, obj, key, min, max, tip, unit) => {
@@ -2728,11 +2751,11 @@
         xfFields = {};
         optBar.replaceChildren(h('span', { class: 'ly-tname' }, icon('up-right-and-down-left-from-center'), ' Free Transform'),
           UI.seg([{ label: 'Free', value: 'free', title: 'Move, resize, stretch and turn — the layer stays what it is' }, { label: 'Distort', value: 'distort', title: 'Each corner goes where it is dragged (perspective). Applying turns the layer into pixels' }, { label: 'Warp', value: 'warp', title: 'Sixteen points bend the layer. Applying turns the layer into pixels' }], xf.mode, transformMode).el,
+          h('button', { class: 'btn sm primary', title: 'Apply (Enter)', onclick: () => applyTransform() }, icon('check'), 'Apply'), h('button', { class: 'btn sm', title: 'Cancel (Esc)', onclick: cancelTransform }, 'Cancel'),
           fld('X', 'x', () => Math.round(tl.x), (v) => { tl.x = v; }), fld('Y', 'y', () => Math.round(tl.y), (v) => { tl.y = v; }),
           fld('W', 'w', () => +((tl.scale || 1) * (tl.stretch || 1) * 100).toFixed(1), (v) => { tl.stretch = Math.max(0.5, v) / 100 / (tl.scale || 1); }, '%'),
           fld('H', 'h', () => +((tl.scale || 1) * 100).toFixed(1), (v) => { const wd = (tl.scale || 1) * (tl.stretch || 1); tl.scale = Math.max(0.5, v) / 100; tl.stretch = wd / tl.scale; }, '%'),
           fld('Turn', 'a', () => +(tl.rot || 0).toFixed(1), (v) => { tl.rot = v; }, '°'),
-          h('button', { class: 'btn sm primary', title: 'Apply (Enter)', onclick: () => applyTransform() }, icon('check'), 'Apply'), h('button', { class: 'btn sm', title: 'Cancel (Esc)', onclick: cancelTransform }, 'Cancel'),
           h('span', { class: 'muted ly-what' }, free ? 'corner: size (Shift: width and height apart) · side: stretch · knob: turn' : xf.mode === 'distort' ? 'drag the corners — applying turns the layer into pixels' : 'drag the points — applying turns the layer into pixels'));
         return;
       }
@@ -2779,6 +2802,8 @@
       } else if (tool === 'move') items.push(h('span', { class: 'muted ly-what' }, 'drag a layer; a corner resizes, the knob turns (Shift: steps of 15°)'));
       else if (tool === 'eyedropper') items.push(h('span', { class: 'muted ly-what' }, 'click a colour — Alt-click sets the background colour'));
       else if (tool === 'text') items.push(h('span', { class: 'muted ly-what' }, 'click where the text goes, then type it on the right'));
+      const hint = items.find(x => x && x.classList && x.classList.contains('ly-what'));
+      if (hint) { hint.title = hint.textContent; items[0].title = hint.textContent; }        // (when the bar is narrow the hint is cut short; it stays readable on hovering)
       optBar.replaceChildren(...items);
     }
 
@@ -3006,6 +3031,7 @@
         l.mask ? h('button', { class: 'btn sm', onclick: () => dropMask(l) }, 'Delete mask') : null));
       propsPane.replaceChildren(...kids);
     }
+    right.className = 'ly-right';
     right.append(colorPane, propsPane, layersPane);
 
     const nameEl = h('span', { style: { fontWeight: 600 } }), subEl = h('span', { class: 'muted' }), zoomEl = h('span', { class: 'mono muted', style: { minWidth: '52px' } }), selEl = h('span', { class: 'muted' });

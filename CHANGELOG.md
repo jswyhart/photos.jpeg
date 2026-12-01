@@ -1,5 +1,16 @@
 # Changes
 
+## Unreleased
+
+**Changed**
+- Layers: the options bar no longer hides what does not fit — Free Transform's Apply and Cancel come first, and the rest scrolls sideways (the mouse wheel works there too)
+- Layers: in a short window the tool palette takes two columns, so every tool and the two colours stay in reach
+- Layers: the Layers list keeps its room under a tall Properties panel (Curves, text); Properties scrolls inside itself
+- Layers: the selection's moving outline shows all its sides when the picture is shown small (only some did)
+- Layers: right-click with a selection also offers Select and Mask and the large AI fill; the Fill dialog's choices can be read whole; the Keys list wraps neatly
+- Library and Develop: a bottom bar that does not fit shows its buttons as icons (names in the tooltips) instead of hiding the thumbnail size or taking a second line
+- Each tab keeps its own scroll position in the side panels (switching from Develop no longer opens Library or Map scrolled halfway down)
+
 ## 2.8.0
 
 **New**

@@ -455,7 +455,7 @@
     const countEl = h('span', { class: 'muted', style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 } });
     bottombar.append(
       h('button', { class: 'btn sm primary', onclick: () => app.importFiles() }, icon('file-import'), 'Import…'),
-      h('button', { class: 'btn sm', onclick: () => app.importFolder() }, icon('folder-plus'), 'Import Folder…'),
+      h('button', { class: 'btn sm', title: 'Import every photo and clip of a folder and its subfolders', onclick: () => app.importFolder() }, icon('folder-plus'), 'Import Folder…'),
       h('span', { class: 'sep' }),
       h('button', { class: 'btn sm', title: 'Re-check the photos in this view: missing files, changes on disk, metadata and previews (F5)', onclick: () => app.refreshView() }, icon('arrows-rotate'), 'Refresh'),
       h('button', { class: 'btn sm', title: UI.keys('Slideshow (Ctrl+Enter)'), onclick: () => app.slideshow() }, icon('play'), 'Slideshow'),

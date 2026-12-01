@@ -139,6 +139,11 @@ select { padding: 4px 6px; }
   background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap;
 }
 .toolbar.bottom { border-bottom: 0; border-top: 1px solid var(--border); }
+/* a bar that does not fit: icon-only buttons (their names are in the tooltips) */
+.toolbar .row.compact { flex-wrap: nowrap !important; }
+.toolbar .row.compact .btn:not(.primary):has(> i) { font-size: 0; gap: 0; padding-left: 7px; padding-right: 7px; }
+.toolbar .row.compact .btn:not(.primary):has(> i) > i { font-size: 12px; margin: 0; }
+.toolbar .row.compact .size-lbl { display: none; }
 .toolbar label.lbl { color: var(--muted); font-size: 11px; }
 #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 
@@ -595,9 +600,20 @@ body.touch select, body.touch input[type="text"], body.touch input[type="search"
 .layers-view.cur-brush { cursor: none; }
 .ly-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 440px; text-align: center; color: var(--text-2); line-height: 1.55; font-size: 12.5px; pointer-events: none; }
 .ly-empty i { font-size: 34px; color: #4a4d55; display: block; margin-bottom: 12px; } .ly-empty b { display: block; color: var(--text); font-size: 14px; margin-bottom: 6px; }
+.ly-right { display: flex; flex-direction: column; min-height: 100%; }
+.ly-right > .toolpane { flex: none; }
+@media (min-height: 640px) {
+  /* the column is as high as the window: the Layers list takes what is left and scrolls in itself; Properties scrolls in itself past half the height */
+  .ly-right { height: 100%; }
+  .ly-right > .toolpane:nth-child(2) { flex: 0 1 auto; min-height: 0; max-height: 46%; overflow-y: auto; }
+  .ly-right > .ly-layers { flex: 1 1 auto; min-height: 250px; display: flex; flex-direction: column; }
+  .ly-right > .ly-layers > .ly-list { flex: 1 1 auto; max-height: none; }
+}
 .ly-list { display: flex; flex-direction: column; gap: 2px; max-height: 34vh; min-height: 90px; overflow-y: auto; background: var(--bg-2); border: 1px solid var(--border); border-radius: 5px; padding: 3px; margin: 6px 0; }
 /* the tool palette beside the picture */
 .ly-tools { position: absolute; left: 0; top: 0; bottom: 0; width: 40px; background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; z-index: 2; overflow-y: auto; }
+.ly-tools.two { width: 72px; display: grid; grid-template-columns: 30px 30px; gap: 2px 4px; justify-content: center; align-content: start; }
+.ly-tools.two > .ly-tsep, .ly-tools.two > .ly-colors { grid-column: 1 / -1; justify-self: center; }
 .ly-tools > button { width: 30px; height: 28px; flex: none; border-radius: 5px; background: none; border: 1px solid transparent; color: var(--text-2); cursor: pointer; font-size: 13px; }
 .ly-tools > button:hover { background: var(--hover); color: #fff; }
 .ly-tools > button.on { background: var(--accent-soft); border-color: var(--accent); color: #dbe7ff; }
@@ -628,7 +644,9 @@ body.touch select, body.touch input[type="text"], body.touch input[type="search"
 .ly-menus { display: flex; gap: 0; flex: none; }
 .ly-menus button { background: none; border: 0; color: var(--text); font-size: 12px; padding: 4px 9px; border-radius: 4px; cursor: pointer; }
 .ly-menus button:hover { background: var(--hover); }
-.ly-opts { gap: 12px; min-width: 0; overflow: hidden; white-space: nowrap; flex: 1; }
+.ly-opts { gap: 12px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; white-space: nowrap; flex: 1; }
+.ly-opts::-webkit-scrollbar { display: none; }
+.ly-opts select { width: auto; max-width: 150px; }
 .ly-tname { color: var(--text); font-weight: 600; font-size: 11.5px; } .ly-tname i { margin-right: 3px; color: var(--text-2); }
 .ly-opt { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text-2); }
 .ly-opt input[type=number] { width: 54px; height: 22px; }
@@ -648,7 +666,8 @@ body.touch select, body.touch input[type="text"], body.touch input[type="search"
 .ly-hist { max-height: 170px; overflow-y: auto; position: relative; }
 .ly-hrow { padding: 3px 8px; border-radius: 4px; font-size: 11.5px; cursor: pointer; color: var(--text-2); } .ly-hrow:hover { background: var(--hover); }
 .ly-hrow.on { background: var(--accent-soft); color: #fff; } .ly-hrow.later { opacity: .45; font-style: italic; }
-.ly-keys { font-size: 11px; line-height: 1.7; } .ly-keys b { display: inline-block; min-width: 86px; color: var(--text-2); font-family: var(--mono); font-weight: 400; }
+.ly-keys { font-size: 11px; line-height: 1.5; } .ly-keys > div { display: grid; grid-template-columns: 92px 1fr; gap: 6px; padding: 2px 0; }
+.ly-keys b { color: var(--text-2); font-family: var(--mono); font-weight: 400; white-space: nowrap; }
 .fx-part { border-bottom: 1px solid var(--border); padding: 8px 0; } .fx-part:last-child { border-bottom: 0; } .fx-rows { margin-top: 6px; }
 .ly-item { display: flex; align-items: center; gap: 7px; padding: 4px 7px; border-radius: 5px; background: var(--bg-2); border: 1px solid var(--border); cursor: pointer; min-height: 38px; }
 .ly-item:hover { border-color: var(--border-2); } .ly-item.on { border-color: var(--accent); background: var(--accent-soft); } .ly-item.off { opacity: .5; }

@@ -64,6 +64,22 @@
 
   /* ---------------- modules ---------------- */
   let library, develop, viewer, layers;
+  /** Where each tab's side panels were scrolled to: coming back to a tab finds them as they were left (and another tab's place is not carried over). */
+  const scrollAt = new Map();
+  let panelKey = '';
+  /**
+   * A bar whose buttons do not fit on one line: the buttons that have an icon show only the icon (their name is in
+   * the tooltip), so that nothing is pushed out of sight or onto a second line.
+   */
+  function fitBar(bar) {
+    const row = bar && bar.firstElementChild;
+    if (!row) return;
+    row.classList.remove('compact');
+    const over = row.scrollWidth > row.clientWidth + 1 || bar.scrollWidth > bar.clientWidth + 1 || row.offsetWidth > bar.clientWidth - 18 || row.offsetHeight > 40;
+    if (!over) return;
+    for (const b of row.querySelectorAll('.btn')) if (!b.title && b.textContent.trim()) b.title = b.textContent.trim();
+    row.classList.add('compact');
+  }
 
   function setModule(m) {
     if (m === 'map') { library.view.mode = 'map'; Cat.setPref('lib.mode', 'map'); m = 'library'; }
@@ -78,10 +94,16 @@
     const isMap = m === 'library' && library.view.mode === 'map';
     document.querySelectorAll('.modules button').forEach(b => b.classList.toggle('on', b.dataset.module === (isMap ? 'map' : m)));
     const lib = m === 'library', lay = m === 'layers';
+    if (panelKey) scrollAt.set(panelKey, [els.left.scrollTop, els.right.scrollTop]);
     els.left.replaceChildren(lib ? library.left : lay ? layers.left : develop.left);
     els.right.replaceChildren(lib ? library.right : lay ? layers.right : develop.right);
+    panelKey = isMap ? 'map' : m;
+    const at = scrollAt.get(panelKey) || [0, 0];
+    els.left.scrollTop = at[0]; els.right.scrollTop = at[1];
     els.top.replaceChildren(lib ? library.topbar : lay ? layers.topbar : develop.topbar);
     els.bottom.replaceChildren(lib ? library.bottombar : lay ? layers.bottombar : develop.bottombar);
+    requestAnimationFrame(() => fitBar(els.bottom));
+    if (!setModule.watching) { setModule.watching = true; new ResizeObserver(() => fitBar(els.bottom)).observe(els.bottom); }
     library.showStage(lib && Cat.state.photos.length);
     els.empty.classList.toggle('hidden', !!Cat.state.photos.length || !lib);
     els.viewerEl.classList.toggle('hidden', lib || lay);
