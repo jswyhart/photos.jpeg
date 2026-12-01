@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 2.8.1
 
 **Changed**
 - Layers: the options bar no longer hides what does not fit — Free Transform's Apply and Cancel come first, and the rest scrolls sideways (the mouse wheel works there too)
