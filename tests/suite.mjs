@@ -59,6 +59,9 @@ test('app starts isolated, with workers and GPU', async () => {
 
 test('import the test media', async () => {
   const r = await page(async (dir) => {
+    // a camera card in the computer would ask to be imported and block the tests that check for dialogs: not here
+    PJ.Catalog.setPref('import.detectCards', false);
+    for (const b of document.querySelectorAll('.modal-back button')) if (/Not now/.test(b.textContent)) b.click();
     const descs = await PJ.API.scanPaths([dir]);
     PJ.Catalog.addPhotos(descs).forEach(p => PJ.Engine.queueThumb(p));
     PJ.App.library.setSource('all'); PJ.App.refresh();

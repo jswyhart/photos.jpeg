@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+**Changed**
+- Lytro Illum photos use the calibration the camera stores in each file (firmware 2): the white picture taken through the same lens setting evens out the darker corners and each lens's own brightness, and lines the lens grid up exactly even in dark scenes (night shots were off by several pixels)
+- Lytro photos: stuck sensor pixels no longer show as coloured specks
+- Lytro photos: with the depth model installed, depth is filled in where the light field alone cannot tell — smooth or dark areas — so All in focus no longer shows seams, the depth map is clean, and Click to focus works on plain surfaces. Develop → Light Field offers the download (once, shared with Layers → Depth Blur)
+
 ## 2.8.1
 
 **Changed**

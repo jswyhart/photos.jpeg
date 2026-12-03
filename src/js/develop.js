@@ -739,7 +739,7 @@
     // ---- Calibration ----
     // Lytro light-field photos: focus and aperture are chosen here, after the fact
     const lfPanel = UI.panel({ id: 'd-lightfield', title: 'Light Field', icon: 'layer-group' });
-    const lfMode = h('select', { title: 'Focused at one depth, or sharp from front to back. The depth map shows what the camera makes of the scene (near is light): rough in smooth or noisy areas.' },
+    const lfMode = h('select', { title: 'Focused at one depth, or sharp from front to back. The depth map shows what the camera makes of the scene (near is light).' },
       h('option', { value: '0' }, 'Focused where the slider says'), h('option', { value: '1' }, 'All in focus'), h('option', { value: '2' }, 'Depth map'));
     lfMode.addEventListener('change', () => {
       if (!photo) return;
@@ -751,7 +751,12 @@
     const lfFocus = bslider('lf.focus', 'Focus', -100, 100), lfAperture = bslider('lf.aperture', 'Aperture', 10, 100);
     const lfPick = h('button', { class: 'btn sm', title: 'Then click the thing in the photo that should be sharp. The first time on a photo this takes a few seconds, while its depth is worked out.', onclick: () => photo && viewer.setTool('lf') }, icon('crosshairs'), ' Click to focus');
     const lfHint = h('div', { class: 'muted', style: { fontSize: '11px', lineHeight: '1.35', marginTop: '6px' } });
-    lfPanel.body.append(h('div', { class: 'wide-row' }, lfMode), h('div', { class: 'wide-row', style: { marginBottom: '4px' } }, lfPick), lfFocus, lfAperture, lfHint);
+    // depth from the rays alone is rough where the picture is smooth or dark; the depth model fills that in (offered while it is not installed)
+    const lfAI = h('button', { class: 'btn sm', style: { marginTop: '6px', display: 'none' }, title: 'Downloads the depth model once (it also serves Layers → Depth Blur). It fills in the depth where the light field alone cannot tell — smooth or dark areas — for all in focus, the depth map and click to focus.', onclick: async () => {
+      if (!photo || !(await PJ.Enhance.ensure('depth'))) return;
+      const p = photo; E.invalidate(p); viewer.update('commit'); E.queueThumb(p, true); lfSync();
+    } }, icon('wand-magic-sparkles'), ' Better depth with AI…');
+    lfPanel.body.append(h('div', { class: 'wide-row' }, lfMode), h('div', { class: 'wide-row', style: { marginBottom: '4px' } }, lfPick), lfFocus, lfAperture, lfHint, lfAI);
     const lfSync = () => {
       const on = !!(photo && PJ.Lytro && PJ.Lytro.is(photo.name));
       lfPanel.el.style.display = on ? '' : 'none';
@@ -763,7 +768,9 @@
       lfPick.classList.toggle('active', viewer.st.tool === 'lf');
       lfHint.textContent = mode === 0 ? 'Focus 0 is where the camera focused. A smaller aperture puts more of the scene in focus.'
         : mode === 1 ? 'Sharp from front to back. The first time on a photo this takes a few seconds, while its depth is worked out.'
-          : 'Near is light, far is dark. Good at edges and on texture; rough in smooth or noisy areas.';
+          : 'Near is light, far is dark.';
+      lfAI.style.display = 'none';
+      if (PJ.Enhance && PJ.Enhance.available()) PJ.Enhance.missing('depth').then(m => { lfAI.style.display = m.length && photo && PJ.Lytro.is(photo.name) ? '' : 'none'; }).catch(() => { });
     };
     controls.push({ sync: lfSync });
     const calPanel = UI.panel({ id: 'd-calib', title: 'Calibration', icon: 'sliders', collapsed: true });
