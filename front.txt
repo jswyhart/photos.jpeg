@@ -1,0 +1,2 @@
+    topResumedActivity=ActivityRecord{540038c u0 app.photosjpeg.android/.MainActivity t8}
+  ResumedActivity: ActivityRecord{540038c u0 app.photosjpeg.android/.MainActivity t8}
