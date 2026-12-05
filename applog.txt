@@ -1,0 +1,150 @@
+2026-12-05 16:40:33.993 Df photosjpeg[1895:2710] [com.apple.network:connection] [C1.1.1 Hostname#e8cf343f:443 ready resolver (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:child_finish_connect @0.054s
+2026-12-05 16:40:33.993 Df photosjpeg[1895:2710] [com.apple.network:connection] [C1.1 Hostname#e8cf343f:443 ready transform (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:child_finish_connect @0.054s
+2026-12-05 16:40:33.993 Df photosjpeg[1895:2710] [com.apple.network:connection] [C1.1.1.1 IPv4#32b95b35:443 ready channel-flow (satisfied (Path is satisfied), viable, interface: en0, ipv4, dns)] event: flow:changed_viability @0.054s
+2026-12-05 16:40:33.993 Df photosjpeg[1895:2710] [com.apple.network:connection] [C1.1.1 Hostname#e8cf343f:443 ready resolver (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:changed_viability @0.054s
+2026-12-05 16:40:33.993 Df photosjpeg[1895:2710] [com.apple.network:connection] [C1.1 Hostname#e8cf343f:443 ready transform (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:changed_viability @0.054s
+2026-12-05 16:40:33.993 Df photosjpeg[1895:2710] [com.apple.network:connection] nw_flow_connected [C1 IPv4#32b95b35:443 in_progress parent-flow (satisfied (Path is satisfied), interface: en0, ipv4, dns)] Output protocol connected (endpoint_flow)
+2026-12-05 16:40:33.993 Df photosjpeg[1895:2710] [com.apple.network:connection] [C1 IPv4#32b95b35:443 ready parent-flow (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:finish_connect @0.054s
+2026-12-05 16:40:33.994 Df photosjpeg[1895:2710] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C1] reporting state ready
+2026-12-05 16:40:33.994 Df photosjpeg[1895:2710] [com.apple.network:connection] [C1 IPv4#32b95b35:443 ready parent-flow (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:changed_viability @0.055s
+2026-12-05 16:40:33.994 Df photosjpeg[1895:2710] [com.apple.network:connection] nw_connection_send_viability_changed_on_nw_queue [C1] viability_changed_handler(true)
+2026-12-05 16:40:33.994 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Connection 1: connected successfully
+2026-12-05 16:40:33.994 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Connection 1: TLS handshake complete
+2026-12-05 16:40:33.994 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Connection 1: ready C(N) E(N)
+2026-12-05 16:40:33.994 Df photosjpeg[1895:2710] [com.apple.network:connection] [C1] event: client:connection_reused @0.056s
+2026-12-05 16:40:33.994 Df photosjpeg[1895:2710] [com.apple.network:tcp] nw_protocol_tcp_notify [C1.1.1.1:3] nw_protocol_notification_type_connection_idle is false
+2026-12-05 16:40:33.994 Df photosjpeg[1895:2710] [com.apple.network:tcp] nw_protocol_tcp_set_connection_idle [C1.1.1.1:3] os_nexus_flow_set_connection_idle returned 0
+2026-12-05 16:40:33.994 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> now using Connection 1
+2026-12-05 16:40:33.994 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Connection 1: received viability advisory(Y)
+2026-12-05 16:40:33.994 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> sent request, body N 0
+2026-12-05 16:40:34.009 A  photosjpeg[1895:26e7] (Security) SecKeyCopyPublicBytes
+2026-12-05 16:40:34.009 A  photosjpeg[1895:26e7] (Security) SecKeyCopyAttributes
+2026-12-05 16:40:34.009 A  photosjpeg[1895:26e7] (Security) SecKeyCopyPublicBytes
+2026-12-05 16:40:34.009 A  photosjpeg[1895:26e7] (Security) SecKeyCopyPublicBytes
+2026-12-05 16:40:34.009 A  photosjpeg[1895:26e7] (Security) SecKeyCopyAttributes
+2026-12-05 16:40:34.009 A  photosjpeg[1895:26e7] (Security) SecKeyCopyPublicBytes
+2026-12-05 16:40:34.113 Df photosjpeg[1895:26e7] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> received response, status 302 content K
+2026-12-05 16:40:34.113 Df photosjpeg[1895:26e7] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> done using Connection 1
+2026-12-05 16:40:34.113 Df photosjpeg[1895:26e7] [com.apple.network:connection] [C1] event: client:connection_idle @0.175s
+2026-12-05 16:40:34.113 Df photosjpeg[1895:26e7] [com.apple.network:tcp] nw_protocol_tcp_notify [C1.1.1.1:3] nw_protocol_notification_type_connection_idle is true
+2026-12-05 16:40:34.113 Df photosjpeg[1895:26e7] [com.apple.network:tcp] nw_protocol_tcp_set_connection_idle [C1.1.1.1:3] os_nexus_flow_set_connection_idle returned 0
+2026-12-05 16:40:34.114 A  photosjpeg[1895:2a25] (Security) SecKeychainAddCallback
+2026-12-05 16:40:34.116 Df photosjpeg[1895:26e7] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> response ended
+2026-12-05 16:40:34.116 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Summary] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> summary for redirection {transaction_duration_ms=187, response_status=302, connection=1, protocol="h2", domain_lookup_duration_ms=9, connect_duration_ms=42, secure_connection_duration_ms=23, private_relay=false, request_start_ms=66, request_duration_ms=0, response_start_ms=185, response_duration_ms=2, request_bytes=127, request_throughput_kbps=15638, response_bytes=5428, response_throughput_kbps=15940, cache_hit=false}
+2026-12-05 16:40:34.116 Df photosjpeg[1895:2710] [com.apple.network:connection] [C1] event: client:connection_reused @0.178s
+2026-12-05 16:40:34.116 Df photosjpeg[1895:2710] [com.apple.network:tcp] nw_protocol_tcp_notify [C1.1.1.1:3] nw_protocol_notification_type_connection_idle is false
+2026-12-05 16:40:34.116 Df photosjpeg[1895:2710] [com.apple.network:tcp] nw_protocol_tcp_set_connection_idle [C1.1.1.1:3] os_nexus_flow_set_connection_idle returned 0
+2026-12-05 16:40:34.116 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> now using Connection 1
+2026-12-05 16:40:34.116 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> sent request, body N 0
+2026-12-05 16:40:34.250 Df photosjpeg[1895:26e7] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> received response, status 302 content K
+2026-12-05 16:40:34.250 Df photosjpeg[1895:26e7] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> done using Connection 1
+2026-12-05 16:40:34.250 Df photosjpeg[1895:26e7] [com.apple.network:connection] [C1] event: client:connection_idle @0.312s
+2026-12-05 16:40:34.250 Df photosjpeg[1895:26e7] [com.apple.network:tcp] nw_protocol_tcp_notify [C1.1.1.1:3] nw_protocol_notification_type_connection_idle is true
+2026-12-05 16:40:34.250 Df photosjpeg[1895:26e7] [com.apple.network:tcp] nw_protocol_tcp_set_connection_idle [C1.1.1.1:3] os_nexus_flow_set_connection_idle returned 0
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e7] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> response ended
+2026-12-05 16:40:34.251 Df photosjpeg[1895:2710] [com.apple.xpc:connection] [0xa63a09040] activating connection: mach=true listener=false peer=false name=com.apple.usymptomsd
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.CFNetwork:Summary] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> summary for redirection {transaction_duration_ms=134, response_status=302, connection=1, reused=1, reused_after_ms=2, request_start_ms=0, request_duration_ms=0, response_start_ms=134, response_duration_ms=0, request_bytes=389, request_throughput_kbps=40981, response_bytes=5622, response_throughput_kbps=100824, cache_hit=false}
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.CFNetwork:Default] Connection 0: creating secure tcp or quic connection
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.CFNetwork:Default] Connection 2: enabling TLS
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.CFNetwork:Default] Connection 2: starting, TC(0x0)
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2 2BC5EF57-94AA-498B-B9AD-EE77A642DA2C Hostname#e2d4903c:443 quic-connection, url hash: a40b284c, definite, attribution: developer, context: com.apple.CFNetwork.NSURLSession.{98869EC7-73F1-433B-8C4D-66BE743A8A08}{(null)}{Y}{2}{0x0} (private), proc: 1CFA70E1-B6CE-343F-AE91-48808747E963, delegated upid: 0] start
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2 Hostname#e2d4903c:443 initial parent-flow ((null))] event: path:start @0.000s
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2 Hostname#e2d4903c:443 waiting parent-flow (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: path:satisfied @0.000s, uuid: C7D98A09-436D-4CCB-B672-6755C075C4C7
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2 Hostname#e2d4903c:443 in_progress parent-flow (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:start_connect @0.000s
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C2] reporting state preparing
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2 Hostname#e2d4903c:443 in_progress parent-flow (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:start_child @0.000s
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1 Hostname#e2d4903c:443 initial path ((null))] event: path:start @0.000s
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1 Hostname#e2d4903c:443 waiting path (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: path:satisfied @0.000s, uuid: C7D98A09-436D-4CCB-B672-6755C075C4C7
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1 Hostname#e2d4903c:443 in_progress transform (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: transform:start @0.000s
+2026-12-05 16:40:34.251 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1.1 Hostname#e2d4903c:443 initial path ((null))] event: path:start @0.000s
+2026-12-05 16:40:34.252 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1.1 Hostname#e2d4903c:443 waiting path (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: path:satisfied @0.000s, uuid: 79B596AA-962C-4F9E-87AC-2B28726F3371
+2026-12-05 16:40:34.252 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1.1 Hostname#e2d4903c:443 in_progress resolver (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: resolver:start_dns @0.000s
+2026-12-05 16:40:34.252 Df photosjpeg[1895:26e8] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> setting up Connection 2
+2026-12-05 16:40:34.261 Df photosjpeg[1895:26e8] [com.apple.network:connection] nw_endpoint_resolver_update [C2.1.1 Hostname#e2d4903c:443 in_progress resolver (satisfied (Path is satisfied), interface: en0, ipv4, dns)] Adding endpoint handler for IPv4#99510ed8:443
+2026-12-05 16:40:34.261 Df photosjpeg[1895:26e8] [com.apple.network:connection] nw_endpoint_resolver_update [C2.1.1 Hostname#e2d4903c:443 in_progress resolver (satisfied (Path is satisfied), interface: en0, ipv4, dns)] Adding endpoint handler for IPv4#0d640cbf:443
+2026-12-05 16:40:34.261 Df photosjpeg[1895:26e8] [com.apple.network:connection] nw_endpoint_resolver_update [C2.1.1 Hostname#e2d4903c:443 in_progress resolver (satisfied (Path is satisfied), interface: en0, ipv4, dns)] Adding endpoint handler for IPv4#f4d6a98b:443
+2026-12-05 16:40:34.261 Df photosjpeg[1895:26e8] [com.apple.network:connection] nw_endpoint_resolver_update [C2.1.1 Hostname#e2d4903c:443 in_progress resolver (satisfied (Path is satisfied), interface: en0, ipv4, dns)] Adding endpoint handler for IPv4#def58ee8:443
+2026-12-05 16:40:34.261 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1.1 Hostname#e2d4903c:443 in_progress resolver (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: resolver:receive_dns @0.009s
+2026-12-05 16:40:34.261 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1.1.1 IPv4#99510ed8:443 initial path ((null))] event: path:start @0.009s
+2026-12-05 16:40:34.261 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1.1.1 IPv4#99510ed8:443 waiting path (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: path:satisfied @0.010s, uuid: CDAF4D89-9D3C-4BD6-9E78-E7BCA9153205
+2026-12-05 16:40:34.261 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1.1.1 IPv4#99510ed8:443 in_progress channel-flow (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:start_nexus @0.010s
+2026-12-05 16:40:34.261 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1.1.1 IPv4#99510ed8:443 in_progress channel-flow (satisfied (Path is satisfied), viable, interface: en0, ipv4, dns)] event: flow:receive_nexus @0.010s
+2026-12-05 16:40:34.261 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1.1.1 IPv4#99510ed8:443 in_progress channel-flow (satisfied (Path is satisfied), viable, interface: en0, ipv4, dns)] event: flow:start_connect @0.010s
+2026-12-05 16:40:34.262 Df photosjpeg[1895:26e8] [com.apple.network:tcp] tcp_output [C2.1.1.1:3] flags=[SEC] seq=2926110029, ack=0, win=65535 state=SYN_SENT rcv_nxt=0, snd_una=2926110029
+2026-12-05 16:40:34.263 Df photosjpeg[1895:26e8] [com.apple.network:tcp] tcp_input [C2.1.1.1:3] flags=[S.] seq=102569848, ack=2926110030, win=65535 state=SYN_SENT rcv_nxt=0, snd_una=2926110029
+2026-12-05 16:40:34.263 Df photosjpeg[1895:26e8] [com.apple.network:connection] nw_flow_connected [C2.1.1.1 IPv4#99510ed8:443 in_progress channel-flow (satisfied (Path is satisfied), viable, interface: en0, ipv4, dns)] Transport protocol connected (tcp)
+2026-12-05 16:40:34.263 Df photosjpeg[1895:26e8] [com.apple.network:connection] [C2.1.1.1 IPv4#99510ed8:443 in_progress channel-flow (satisfied (Path is satisfied), viable, interface: en0, ipv4, dns)] event: flow:finish_transport @0.011s
+2026-12-05 16:40:34.263 Df photosjpeg[1895:26e8] [com.apple.network:boringssl] boringssl_session_apply_protocol_options_for_transport_block_invoke(2367) [C2.1.1.1:2][0xa629a0ce0] TLS configured [server(0) min_version(0x0303) max_version(0x0304) name(redacted) tickets(false) false_start(false) enforce_ev(false) enforce_ats(false) ats_non_pfs_ciphersuite_allowed(false) cc_mode_enforced(false) ech(false) pqtls(true), pake(false) skip_ats_trust(false)]
+2026-12-05 16:40:34.263 Df photosjpeg[1895:26e8] [com.apple.network:boringssl] boringssl_context_info_handler(2806) [C2.1.1.1:2][0xa629a0ce0] Client handshake started
+2026-12-05 16:40:34.263 Df photosjpeg[1895:26e8] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS client enter_early_data
+2026-12-05 16:40:34.263 Df photosjpeg[1895:26e8] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS client read_server_hello
+2026-12-05 16:40:34.267 Df photosjpeg[1895:26e8] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS 1.3 client read_hello_retry_request
+2026-12-05 16:40:34.267 Df photosjpeg[1895:26e8] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS 1.3 client read_server_hello
+2026-12-05 16:40:34.267 Df photosjpeg[1895:26e8] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS 1.3 client read_encrypted_extensions
+2026-12-05 16:40:34.267 Df photosjpeg[1895:26e8] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS 1.3 client read_certificate_request
+2026-12-05 16:40:34.267 Df photosjpeg[1895:26e8] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS 1.3 client read_server_certificate
+2026-12-05 16:40:34.267 Df photosjpeg[1895:26e8] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS 1.3 client read_server_certificate_verify
+2026-12-05 16:40:34.267 Df photosjpeg[1895:26e8] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async(2249) [C2.1.1.1:2][0xa629a0ce0] Performing external trust evaluation
+2026-12-05 16:40:34.267 A  photosjpeg[1895:26e8] (Security) SecKeyCopyPublicBytes
+2026-12-05 16:40:34.267 Df photosjpeg[1895:26e8] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external(2234) [C2.1.1.1:2][0xa629a0ce0] Asyncing for external verify block
+2026-12-05 16:40:34.267 Df photosjpeg[1895:26e8] [com.apple.CFNetwork:Default] Connection 2: asked to evaluate TLS Trust
+2026-12-05 16:40:34.267 Df photosjpeg[1895:26e8] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> auth completion disp=1 cred=0x0
+2026-12-05 16:40:34.267 Df photosjpeg[1895:26e8] [com.apple.securityd:trust] (Trust 0xa62d92040) No pending evals, starting
+2026-12-05 16:40:34.267 A  photosjpeg[1895:26e8] (Security) SecTrustEvaluateIfNecessaryFastAsync
+2026-12-05 16:40:34.268 Df photosjpeg[1895:26e8] [com.apple.securityd:trust] (Trust 0xa62d92040) Completed async eval kickoff
+2026-12-05 16:40:34.270 Df photosjpeg[1895:26e8] [com.apple.securityd:trust] (Trust 0xa62d92040) trustd returned 4
+2026-12-05 16:40:34.270 Df photosjpeg[1895:26e8] [com.apple.CFNetwork:Default] System Trust Evaluation yielded status(0)
+2026-12-05 16:40:34.270 Df photosjpeg[1895:26e8] [com.apple.securityd:trust] (Trust 0xa62d91ec0) No pending evals, starting
+2026-12-05 16:40:34.270 A  photosjpeg[1895:26e8] (Security) SecTrustEvaluateIfNecessaryFastAsync
+2026-12-05 16:40:34.271 Df photosjpeg[1895:26e8] [com.apple.securityd:trust] (Trust 0xa62d91ec0) Completed async eval kickoff
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.securityd:trust] (Trust 0xa62d91ec0) trustd returned 4
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Connection 2: TLS Trust result 0
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.network:boringssl] boringssl_context_evaluate_trust_async_external_block_invoke_3(2148) [C2.1.1.1:2][0xa629a0ce0] Returning from external verify block with result: true
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.network:boringssl] boringssl_context_certificate_verify_callback(2430) [C2.1.1.1:2][0xa629a0ce0] Certificate verification result: OK
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS 1.3 client read_server_finished
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS 1.3 client send_end_of_early_data
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS 1.3 client send_client_encrypted_extensions
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS 1.3 client send_client_certificate
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS 1.3 client complete_second_flight
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS 1.3 client done
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS client finish_client_handshake
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.network:boringssl] boringssl_context_info_handler(2823) [C2.1.1.1:2][0xa629a0ce0] Client handshake state: TLS client done
+2026-12-05 16:40:34.272 Df photosjpeg[1895:2710] [com.apple.network:boringssl] boringssl_context_info_handler(2812) [C2.1.1.1:2][0xa629a0ce0] Client handshake done
+2026-12-05 16:40:34.273 A  photosjpeg[1895:2710] (Security) SecKeyCopyPublicBytes
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:boringssl] nw_protocol_boringssl_signal_connected(895) [C2.1.1.1:2][0xa629a0ce0] TLS connected [server(0) version(0x0304) ciphersuite(TLS_AES_128_GCM_SHA256) group(0x11ec) signature_alg(0x0804) alpn(h2) resumed(0) offered_ticket(0) in_early_data(0) early_data_accepted(0) false_started(0) ocsp_received(0) sct_received(0) connect_time(10ms) flight_time(4ms) rtt(4ms) write_stalls(0) read_stalls(8) pake(0x0000)]
+2026-12-05 16:40:34.273 A  photosjpeg[1895:26e8] (Security) SecTrustReportNetworkingAnalytics
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] nw_flow_connected [C2.1.1.1 IPv4#99510ed8:443 in_progress channel-flow (satisfied (Path is satisfied), viable, interface: en0, ipv4, dns)] Output protocol connected (CFNetworkConnection-485054548)
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] [C2.1.1.1 IPv4#99510ed8:443 ready channel-flow (satisfied (Path is satisfied), viable, interface: en0, ipv4, dns)] event: flow:child_finish_connect @0.021s
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] [C2.1.1 Hostname#e2d4903c:443 ready resolver (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:child_finish_connect @0.021s
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] [C2.1 Hostname#e2d4903c:443 ready transform (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:child_finish_connect @0.021s
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] [C2.1.1.1 IPv4#99510ed8:443 ready channel-flow (satisfied (Path is satisfied), viable, interface: en0, ipv4, dns)] event: flow:changed_viability @0.021s
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] [C2.1.1 Hostname#e2d4903c:443 ready resolver (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:changed_viability @0.021s
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] [C2.1 Hostname#e2d4903c:443 ready transform (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:changed_viability @0.021s
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] nw_flow_connected [C2 IPv4#99510ed8:443 in_progress parent-flow (satisfied (Path is satisfied), interface: en0, ipv4, dns)] Output protocol connected (endpoint_flow)
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] [C2 IPv4#99510ed8:443 ready parent-flow (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:finish_connect @0.021s
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] nw_connection_report_state_with_handler_on_nw_queue [C2] reporting state ready
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] [C2 IPv4#99510ed8:443 ready parent-flow (satisfied (Path is satisfied), interface: en0, ipv4, dns)] event: flow:changed_viability @0.021s
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] nw_connection_send_viability_changed_on_nw_queue [C2] viability_changed_handler(true)
+2026-12-05 16:40:34.273 A  photosjpeg[1895:2710] (Security) SecKeyCopyPublicBytes
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Connection 2: connected successfully
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Connection 2: TLS handshake complete
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Connection 2: ready C(N) E(N)
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:connection] [C2] event: client:connection_reused @0.022s
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:tcp] nw_protocol_tcp_notify [C2.1.1.1:3] nw_protocol_notification_type_connection_idle is false
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.network:tcp] nw_protocol_tcp_set_connection_idle [C2.1.1.1:3] os_nexus_flow_set_connection_idle returned 0
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> now using Connection 2
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Connection 2: received viability advisory(Y)
+2026-12-05 16:40:34.273 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> sent request, body N 0
+2026-12-05 16:40:34.338 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> received response, status 200 content K
+2026-12-05 16:40:34.338 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> done using Connection 2
+2026-12-05 16:40:34.338 Df photosjpeg[1895:2710] [com.apple.network:connection] [C2] event: client:connection_idle @0.086s
+2026-12-05 16:40:34.338 Df photosjpeg[1895:2710] [com.apple.network:tcp] nw_protocol_tcp_notify [C2.1.1.1:3] nw_protocol_notification_type_connection_idle is true
+2026-12-05 16:40:34.338 Df photosjpeg[1895:2710] [com.apple.network:tcp] nw_protocol_tcp_set_connection_idle [C2.1.1.1:3] os_nexus_flow_set_connection_idle returned 0
+2026-12-05 16:40:34.338 Df photosjpeg[1895:2710] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> response ended
+2026-12-05 16:40:34.346 A  photosjpeg[1895:26e7] (libsystem_info.dylib) Retrieve Group by ID
+2026-12-05 16:40:34.347 Df photosjpeg[1895:26e7] [com.apple.CFNetwork:Summary] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> summary for task success {transaction_duration_ms=96, response_status=200, connection=2, protocol="h2", domain_lookup_duration_ms=9, connect_duration_ms=11, secure_connection_duration_ms=10, private_relay=false, request_start_ms=22, request_duration_ms=0, response_start_ms=87, response_duration_ms=0, request_bytes=750, request_throughput_kbps=111107, response_bytes=2011, response_throughput_kbps=53982, cache_hit=false}
+2026-12-05 16:40:34.347 Df photosjpeg[1895:26e7] [com.apple.CFNetwork:Default] Task <8727FB8E-148E-45E7-B5C4-54294885AB7F>.<1> finished successfully
+2026-12-05 16:40:38.588 Df photosjpeg[1895:2710] [com.apple.launchservices:db] NotifyToken::RegisterDispatch(user.uid.501.com.apple.LaunchServices.database) fired for session key <private>
+2026-12-05 16:40:39.134 Df photosjpeg[1895:2710] [com.apple.launchservices:default] LSExceptions shared instance invalidated for timeout.
+2026-12-05 16:40:39.817 Df photosjpeg[1895:279f] [com.apple.WebKit:PerformanceLogging] WebContent[1905]: PerformanceMonitor::measurePostLoadMemoryUsage: Process was using 60246528 bytes of memory after the page load.
+2026-12-05 16:40:44.818 Df photosjpeg[1895:279f] [com.apple.WebKit:PerformanceLogging] WebContent[1905]: PerformanceMonitor::measurePostLoadCPUUsage: Process was using 0.2% CPU after the page load.
