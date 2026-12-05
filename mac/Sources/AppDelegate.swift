@@ -133,7 +133,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func hideDropOverlay() {
-        web.evaluateJavaScript("(function(){var d=document.getElementById('drop');if(d)d.classList.add('hidden');})();", completionHandler: nil)
+        // optional: files opened at launch arrive before applicationDidFinishLaunching creates the web view
+        web?.evaluateJavaScript("(function(){var d=document.getElementById('drop');if(d)d.classList.add('hidden');})();", completionHandler: nil)
     }
 
     /// Menu items carry the JS command name in representedObject.
