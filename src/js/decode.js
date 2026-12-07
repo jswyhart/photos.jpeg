@@ -353,10 +353,13 @@
    * colour profile's name is in the first part of the file, uncompressed in both formats.
    */
   function isDisplayP3(bytes) {
-    const n = Math.min(bytes.length, 400000), pat = [0x44, 0x69, 0x73, 0x70, 0x6c, 0x61, 0x79, 0x20, 0x50, 0x33];      // "Display P3"
-    outer: for (let i = 0; i < n - 10; i++) {
+    // "Display P3" as plain text (version 2 profiles) or with a zero byte before each letter (version 4 profiles, whose
+    // names are UTF-16: Apple's own Display P3 profile, which is what iPhones and Macs write, is one of these)
+    const n = Math.min(bytes.length, 400000), pat = [0x44, 0x69, 0x73, 0x70, 0x6c, 0x61, 0x79, 0x20, 0x50, 0x33];
+    outer: for (let i = 0; i < n - 20; i++) {
       if (bytes[i] !== 0x44) continue;
-      for (let k = 1; k < 10; k++) if (bytes[i + k] !== pat[k]) continue outer;
+      const step = bytes[i + 1] === 0 && i > 0 && bytes[i - 1] === 0 ? 2 : 1;
+      for (let k = 1; k < 10; k++) if (bytes[i + k * step] !== pat[k] || (step === 2 && bytes[i + k * step - 1] !== 0)) continue outer;
       return true;
     }
     return false;
