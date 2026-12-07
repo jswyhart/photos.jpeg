@@ -6,31 +6,53 @@ import { createHash } from 'node:crypto';
 const port = process.env.PJ_TEST_PORT || 9344, media = process.env.PJ_TEST_MEDIA, outDir = process.env.PJ_TEST_OUT;
 const filter = (process.env.PJ_TEST_FILTER || '').toLowerCase(), phase = process.argv[2] || 'main';
 
-// The editor's own page, once it is there: on a busy computer the window can still be on its first, empty page
-// when the debugging port already answers.
 const nap = (ms) => new Promise(r => setTimeout(r, ms));
-let target = null;
-for (let i = 0; i < 120 && !target; i++) {
-  try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page' && /index\.html/.test(t.url)); } catch (_) { }
-  if (!target) await nap(500);
-}
-if (!target) { console.log('The app did not open the editor within a minute'); process.exit(1); }
-const ws = new WebSocket(target.webSocketDebuggerUrl);
-let seq = 0; const waits = new Map();
-ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && waits.has(m.id)) { waits.get(m.id)(m); waits.delete(m.id); } };
-await new Promise(r => ws.onopen = r);
-const send = (method, params = {}) => new Promise(r => { const i = ++seq; waits.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
-/** Run a function inside the editor and return its (JSON) result. */
-async function page(fn, ...args) {
-  const r = await send('Runtime.evaluate', { expression: `(${fn.toString()})(...${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true });
-  if (r.result.exceptionDetails) throw new Error((r.result.exceptionDetails.exception && r.result.exceptionDetails.exception.description) || r.result.exceptionDetails.text);
-  return r.result.result.value;
+let page, closePage = () => { };
+if (process.env.PJ_TEST_TRANSPORT === 'http') {
+  // macOS (tests/run.sh): WKWebView has no debugging port, so the app itself answers on the port (mac/Sources/TestSupport.swift)
+  const base = `http://127.0.0.1:${port}`;
+  let ready = false;
+  for (let i = 0; i < 120 && !ready; i++) {
+    try { ready = (await (await fetch(base + '/ready')).json()).ready === true; } catch (_) { }
+    if (!ready) await nap(500);
+  }
+  if (!ready) { console.log('The app did not open the editor within a minute'); process.exit(1); }
+  /** Run a function inside the editor and return its (JSON) result. */
+  page = async (fn, ...args) => {
+    const body = `const v = await (${fn.toString()})(...${JSON.stringify(args)}); return v === undefined ? null : JSON.stringify(v);`;
+    const r = await (await fetch(base + '/eval', { method: 'POST', body })).json();
+    if (!r.ok) throw new Error(r.error || 'the editor did not answer');
+    return r.value == null ? undefined : JSON.parse(r.value);
+  };
+} else {
+  // Windows (tests/run.ps1): the editor's own page, once it is there: on a busy computer the window can still be on
+  // its first, empty page when the debugging port already answers.
+  let target = null;
+  for (let i = 0; i < 120 && !target; i++) {
+    try { target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(t => t.type === 'page' && /index\.html/.test(t.url)); } catch (_) { }
+    if (!target) await nap(500);
+  }
+  if (!target) { console.log('The app did not open the editor within a minute'); process.exit(1); }
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  let seq = 0; const waits = new Map();
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && waits.has(m.id)) { waits.get(m.id)(m); waits.delete(m.id); } };
+  await new Promise(r => ws.onopen = r);
+  const send = (method, params = {}) => new Promise(r => { const i = ++seq; waits.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+  /** Run a function inside the editor and return its (JSON) result. */
+  page = async (fn, ...args) => {
+    const r = await send('Runtime.evaluate', { expression: `(${fn.toString()})(...${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true });
+    if (r.result.exceptionDetails) throw new Error((r.result.exceptionDetails.exception && r.result.exceptionDetails.exception.description) || r.result.exceptionDetails.text);
+    return r.result.result.value;
+  };
+  closePage = () => ws.close();
 }
 for (let i = 0; i < 120; i++) {      // … and the editor in it, started
-  const r = await send('Runtime.evaluate', { expression: `typeof PJ === 'object' && !!PJ.App && document.readyState === 'complete'`, returnByValue: true });
-  if (r.result && r.result.result && r.result.result.value === true) break;
+  let up = false;
+  try { up = await page(() => typeof PJ === 'object' && !!PJ.App && document.readyState === 'complete'); } catch (_) { }
+  if (up === true) break;
   await nap(500);
 }
+const platform = await page(() => PJ.API.platform);
 const assert = (cond, what) => { if (!cond) throw new Error(what); };
 const near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: expected about ${b}, got ${a}`);
 
@@ -47,14 +69,16 @@ updates.listen(+port + 2, '127.0.0.1'); updates.unref();
 const tests = [];
 const test = (name, fn, when = 'main') => tests.push({ name, fn, when });
 
-// the editor reports its own errors here; any that appear during a test fail it
-await page(() => { if (!window.__testErrors) { window.__testErrors = []; window.addEventListener('error', e => window.__testErrors.push(e.message)); window.addEventListener('unhandledrejection', e => window.__testErrors.push(String(e.reason && e.reason.message || e.reason))); } });
+// the editor reports its own errors here; any that appear during a test fail it ("ResizeObserver loop…" is a notice,
+// not a fault: a layout pass the browser put off by a frame)
+await page(() => { if (!window.__testErrors) { window.__testErrors = []; window.addEventListener('error', e => { if (!/^ResizeObserver loop/.test(e.message)) window.__testErrors.push(e.message); }); window.addEventListener('unhandledrejection', e => window.__testErrors.push(String(e.reason && e.reason.message || e.reason))); } });
 
 test('app starts isolated, with workers and GPU', async () => {
   const s = await page(() => ({ platform: PJ.API.platform, iso: crossOriginIsolated, shared: PJ.Pipeline.SHARED, workers: PJ.Engine.pool.workers.length, gpu: PJ.Engine.gpuReady(), version: PJ.API.appVersion }));
-  assert(s.platform === 'windows' && s.iso && s.shared, 'not cross-origin isolated: ' + JSON.stringify(s));
+  // WKWebView does not isolate a page served from the app's own scheme, so the Mac app runs without shared memory
+  assert(s.platform === 'macos' || (s.platform === 'windows' && s.iso && s.shared), 'not cross-origin isolated: ' + JSON.stringify(s));
   assert(s.workers >= 2, 'no worker pool');
-  return `${s.workers} workers, GPU previews ${s.gpu ? 'on' : 'off'}, version ${s.version}`;
+  return `${s.workers} workers, ${s.shared ? 'shared memory' : 'no shared memory'}, GPU previews ${s.gpu ? 'on' : 'off'}, version ${s.version}`;
 });
 
 test('import the test media', async () => {
@@ -138,7 +162,9 @@ test('export: JPEG, PNG, WebP, TIFF 8 and 16 bit, colour profiles', async () => 
     out.p3Shift = Math.abs(await mean(p3.path) - await mean(ref.path));
     return out;
   }, outDir);
-  for (const f of ['jpeg', 'png', 'webp']) { assert(typeof r[f] === 'object', `${f}: ${r[f]}`); assert(r[f].w === 1000, `${f} is ${r[f].w} wide, expected 1000`); }
+  // the Mac's web view cannot write WebP: there the export has to say so instead of writing something else
+  if (platform === 'macos' && typeof r.webp === 'string') { assert(/WEBP.*supported/i.test(r.webp), 'webp: ' + r.webp); delete r.webp; }
+  for (const f of ['jpeg', 'png', 'webp']) { if (!(f in r)) continue; assert(typeof r[f] === 'object', `${f}: ${r[f]}`); assert(r[f].w === 1000, `${f} is ${r[f].w} wide, expected 1000`); }
   assert(r.jpeg.icc && r.png.icc, 'colour profile missing');
   near(r.t8, 3000 * 2000 * 3, 5000, '8-bit TIFF size'); near(r.t16, 3000 * 2000 * 6, 5000, '16-bit TIFF size');
   assert(r.p3Shift < 3, `Display P3 export is ${r.p3Shift.toFixed(1)} levels off after colour management`);
@@ -348,7 +374,7 @@ test('export queue: two jobs run one after the other; JPEG XL', async () => {
     const a = X.run([p], o({ format: 'jxl', quality: 80, template: 'q-jxl' }), false), b = X.run([p], o({ format: 'jpeg', template: 'q-jpg' }), false);
     const queued = X.queueLength(), blocked = !!document.querySelector('.modal-back');
     await a; await b;
-    const sep = String.fromCharCode(92), jxl = await A.readFile(dir + sep + 'q-jxl.jxl'), jpg = await A.fileSize(dir + sep + 'q-jpg.jpg');
+    const sep = PJ.API.platform === 'windows' ? String.fromCharCode(92) : '/', jxl = await A.readFile(dir + sep + 'q-jxl.jxl'), jpg = await A.fileSize(dir + sep + 'q-jpg.jpg');
     return { queued, blocked, left: X.queueLength(), sig: [jxl[0], jxl[1]], jxl: jxl.length, jpg, failed: [...document.querySelectorAll('.modal')].map(m => m.textContent).filter(t => /errors/.test(t)) };
   }, outDir);
   assert(r.queued === 2 && !r.blocked && r.left === 0, JSON.stringify(r));
@@ -476,6 +502,44 @@ test('HDR merge keeps both ends of the scene; a panorama joins overlapping photo
   assert(r.pano[0] > 480 && r.pano[0] < 700 && r.stats.matches.every(m => m >= 10) && r.stats.overlapDiff < 6, JSON.stringify(r.pano) + JSON.stringify(r.stats));
   assert(/do not overlap/.test(r.refused), 'photos that do not overlap were joined anyway');
   return `HDR: ${(r.hdrClip * 100).toFixed(1)}% clipped against ${(Math.min(...r.single) * 100).toFixed(0)}% in the best single exposure; panorama ${r.pano[0]} × ${r.pano[1]} from three 300-wide photos`;
+});
+
+test('Display P3 is recognised by its profile name, in plain text and in the UTF-16 of version 4 profiles', async () => {
+  const r = await page(() => {
+    const D = PJ.Decode, file = (name, wide) => {
+      const b = new Uint8Array(4000).fill(7), at = 1000;
+      for (let i = 0; i < name.length; i++) { if (wide) { b[at + i * 2] = 0; b[at + i * 2 + 1] = name.charCodeAt(i); } else b[at + i] = name.charCodeAt(i); }
+      return b;
+    };
+    return { plain: D.isDisplayP3(file('Display P3', false)), utf16: D.isDisplayP3(file('Display P3', true)), srgb: D.isDisplayP3(file('sRGB IEC61966-2.1', true)), other: D.isDisplayP3(file('Display P4', true)) };
+  });
+  assert(r.plain && r.utf16 && !r.srgb && !r.other, JSON.stringify(r));
+});
+
+test('canvas filters: blur and the colour filters do their work in this web view (drawn by the editor where it has none)', async () => {
+  const r = await page(() => {
+    const mk = () => { const c = document.createElement('canvas'); c.width = c.height = 60; return c; };
+    const px = (x, a, b) => Array.from(x.getImageData(a, b, 1, 1).data);
+    const out = { own: !PJ.canvasFilterPolyfill };
+    { const c = mk(), x = c.getContext('2d'); x.filter = 'blur(4px)'; x.fillStyle = '#fff'; x.fillRect(20, 20, 20, 20); x.filter = 'none';
+      out.blur = { centre: px(x, 30, 30)[3], edge: px(x, 20, 30)[3], outside: px(x, 16, 30)[3], far: px(x, 3, 30)[3], right: px(x, 39, 30)[3], bottom: px(x, 30, 39)[3] }; }
+    { const c = mk(), x = c.getContext('2d'); x.fillStyle = '#00f'; x.fillRect(0, 0, 60, 60); x.strokeStyle = '#f00'; x.lineWidth = 10; x.filter = 'blur(3px)';
+      x.beginPath(); x.moveTo(10, 30); x.lineTo(50, 30); x.stroke(); x.filter = 'none';
+      out.stroke = { on: px(x, 30, 30), near: px(x, 30, 37), far: px(x, 30, 55) }; }
+    { const c = mk(), x = c.getContext('2d'), s = mk(), sx = s.getContext('2d'); sx.fillStyle = 'rgb(200,100,50)'; sx.fillRect(0, 0, 60, 60);
+      const run = (f) => { x.clearRect(0, 0, 60, 60); x.filter = f; x.drawImage(s, 0, 0); x.filter = 'none'; return px(x, 30, 30).slice(0, 3); };
+      out.colour = { bright: run('brightness(150%)'), contrast: run('contrast(50%)'), grey: run('saturate(0%)'), hue: run('hue-rotate(180deg)'), invert: run('invert(100%)'), none: run('brightness(100%) contrast(100%) saturate(100%) hue-rotate(0deg)') }; }
+    { const c = mk(), x = c.getContext('2d'); x.save(); x.filter = 'blur(2px)'; x.restore(); out.afterRestore = x.filter; }
+    return out;
+  });
+  const close = (a, b, tol) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
+  const b = r.blur;
+  assert(b.centre >= 250 && b.edge > 90 && b.edge < 180 && b.outside > 15 && b.outside < 90 && b.far === 0 && Math.abs(b.right - b.edge) <= 30 && Math.abs(b.bottom - b.edge) <= 30, 'blur: ' + JSON.stringify(b));
+  assert(r.stroke.on[0] > 200 && r.stroke.near[0] > 20 && r.stroke.near[2] > 100 && close(r.stroke.far, [0, 0, 255, 255], 1), 'a blurred line over a picture: ' + JSON.stringify(r.stroke));
+  const c = r.colour;
+  assert(close(c.bright, [255, 150, 75], 3) && close(c.contrast, [164, 114, 89], 3) && close(c.grey, [118, 118, 118], 4) && close(c.hue, [35, 135, 185], 6) && close(c.invert, [55, 155, 205], 3) && close(c.none, [200, 100, 50], 1), 'colour filters: ' + JSON.stringify(c));
+  assert(r.afterRestore === 'none', 'restore() must bring the filter back: ' + r.afterRestore);
+  return r.own ? 'the web view has them' : 'drawn by the editor';
 });
 
 test('Display P3 pictures: narrowed for an sRGB edit, kept for a wide one; soft proof marks what sRGB cannot hold', async () => {
@@ -1396,7 +1460,7 @@ test('updates: a newer release is shown with what is new, downloaded and checked
   release.manifest = { version: here, url: base + '/setup.bin', sha256: sha, notes: 'same' };
   const after = await page(async () => { await PJ.Updates._ask(); PJ.Catalog.setPref('update.checked', Date.now()); return !!document.querySelector('.update-chip'); });
   assert(same.r.supported && same.r.latest === '' && !same.chip, 'the same version is not an update: ' + JSON.stringify(same));
-  assert(newer.r.latest === '99.1.0' && newer.r.changes.length === 2 && newer.r.how === 'setup' && /99\.1\.0/.test(newer.chip || ''), 'a newer release: ' + JSON.stringify(newer));
+  assert(newer.r.latest === '99.1.0' && newer.r.changes.length === 2 && newer.r.how === (platform === 'macos' ? 'dmg' : 'setup') && /99\.1\.0/.test(newer.chip || ''), 'a newer release: ' + JSON.stringify(newer));
   assert(newer.d.ready && newer.d.version === '99.1.0' && newer.progress > 0 && newer.last === 1, 'the download: ' + JSON.stringify(newer));
   assert(/checksum/.test(bad), 'a file that does not match its checksum must be refused: ' + bad);
   assert(/not valid/.test(far), 'an update may only come over https (or from this computer, for this test): ' + far);
@@ -1458,5 +1522,5 @@ for (const t of tests) {
   } catch (e) { failed++; console.log(`  FAIL  ${t.name}\n        ${String(e.message || e).split('\n')[0]}`); }
 }
 console.log(failed ? `\n${failed} of ${ran} failed` : ran ? `\nall ${ran} passed` : '\nno tests matched');
-ws.close();
+closePage();
 process.exit(failed ? 1 : 0);

@@ -14,7 +14,7 @@ import AppKit
 import CryptoKit
 
 enum Updater {
-    static let manifest = "https://github.com/jswyhart/photos.jpeg/releases/latest/download/update-mac.json"
+    static let manifest = TestEnv.updateURL ?? "https://github.com/jswyhart/photos.jpeg/releases/latest/download/update-mac.json"
 
     struct Info {
         let version: String
@@ -66,7 +66,9 @@ enum Updater {
         guard status == 200, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let version = obj["version"] as? String else { throw PJError.message("The update information is not valid.") }
         guard newer(version, than: current) else { return answer }
-        guard let link = obj["url"] as? String, let file = URL(string: link), file.scheme == "https",
+        // over https only; the automated tests (TestSupport.swift) serve a made-up release from this computer
+        let local = { (u: URL) in TestEnv.updateURL != nil && u.scheme == "http" && u.host == "127.0.0.1" }
+        guard let link = obj["url"] as? String, let file = URL(string: link), file.scheme == "https" || local(file),
               let sha = (obj["sha256"] as? String)?.lowercased(), sha.count == 64 else { throw PJError.message("The update information is not valid.") }
         let info = Info(version: version, url: file, sha: sha, notes: obj["notes"] as? String ?? "", changes: (obj["changes"] as? [String] ?? []).filter { !$0.isEmpty })
         lock.lock(); latest = info; lock.unlock()
@@ -80,7 +82,7 @@ enum Updater {
         if info == nil { _ = try check(); lock.lock(); info = latest; lock.unlock() }
         guard let want = info else { throw PJError.message("There is no newer version to download.") }
         let fm = FileManager.default
-        let folder = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+        let folder = TestEnv.dataDir ?? fm.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
         let target = folder.appendingPathComponent("photos.jpeg-\(want.version).dmg")
 
         let done = DispatchSemaphore(value: 0)

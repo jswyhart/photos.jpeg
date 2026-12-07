@@ -10,7 +10,7 @@ import WebKit
 import UniformTypeIdentifiers
 
 final class SchemeHandler: NSObject, WKURLSchemeHandler {
-    private let webRoot: URL = Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true).standardizedFileURL
+    private let webRoot: URL = (TestEnv.webRoot ?? Bundle.main.resourceURL!.appendingPathComponent("web", isDirectory: true)).standardizedFileURL
     private var active = Set<ObjectIdentifier>()
     private let queue = DispatchQueue(label: "pj.scheme", qos: .userInitiated, attributes: .concurrent)
     /// Largest body sent for an open-ended media range; the player asks for more as it needs it.

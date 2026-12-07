@@ -377,7 +377,7 @@
   uniform float uGrainA, uGrainCell, uGrainRough, uRs; uniform uint uSeed;
   uniform float uSharpAmt, uSharpLim, uSharpRad, uSharpMask;
   uniform float uNrLuma, uNrDetail, uNrColor;
-  uniform bool uClipHi, uClipLo; uniform int uOverlayMask; uniform bool uToP3;
+  uniform bool uClipHi, uClipLo; uniform int uOverlayMask; uniform bool uToP3, uFromP3;
   uniform vec2 uP1Size;
   out vec4 frag;
 
@@ -536,6 +536,8 @@
     }
     // an sRGB picture on a Display P3 canvas: the same colours, written in P3 numbers
     if (uToP3) c = toSrgb(mat3(0.8224621, 0.0331941, 0.0170827, 0.1775380, 0.9668058, 0.0723974, 0.0, 0.0, 0.9105199) * toLin(c));
+    // a Display P3 picture on an sRGB canvas (see p3Works): the same colours in sRGB numbers, as far as sRGB reaches
+    else if (uFromP3) c = toSrgb(mat3(1.2249401, -0.0420569, -0.0196376, -0.2249404, 1.0420571, -0.0786361, 0.0, 0.0, 1.0982735) * toLin(c));
     frag = vec4(c, 1.0);
   }`;
 
@@ -554,9 +556,38 @@
   }
   function halfArray(a) { const o = new Uint16Array(a.length); for (let i = 0; i < a.length; i++) o[i] = toHalf(a[i]); return o; }
 
+  /**
+   * Whether a WebGL canvas marked Display P3 is read as Display P3 when it is drawn into a 2D canvas. Chromium does;
+   * WebKit (the Mac app) accepts the mark and then reads the canvas as sRGB all the same, which would convert a
+   * frame written in P3 numbers a second time: the live preview came out paler than the finished render.
+   */
+  let p3Tested = null;
+  function p3Works() {
+    if (p3Tested !== null) return p3Tested;
+    p3Tested = false;
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 2;
+      const gl = c.getContext('webgl2', { premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false });
+      if (!gl || !('drawingBufferColorSpace' in gl)) return false;
+      gl.drawingBufferColorSpace = 'display-p3';
+      gl.clearColor(0.9, 0.3, 0.1, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+      const t = document.createElement('canvas'); t.width = t.height = 2;
+      const x = t.getContext('2d', { colorSpace: 'display-p3', willReadFrequently: true });
+      x.drawImage(c, 0, 0);
+      const d = x.getImageData(0, 0, 1, 1, { colorSpace: 'display-p3' }).data;     // 230, 77, 26 when the mark counts; about 215, 85, 44 when it does not
+      p3Tested = Math.abs(d[0] - 230) <= 3 && Math.abs(d[1] - 77) <= 3 && Math.abs(d[2] - 26) <= 3;
+      const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+    } catch (_) { }
+    return p3Tested;
+  }
+
   /* ---------------- renderer ---------------- */
   class Renderer {
-    /** opts.p3: the canvas holds Display P3 values for good (photo previews); otherwise sRGB (video). */
+    /**
+     * opts.p3: the canvas holds Display P3 values for good (photo previews); otherwise sRGB (video).
+     * Where the browser does not honour a P3 canvas (p3Works), the canvas stays sRGB and this.p3 is false: a
+     * wide-colour frame is then narrowed to sRGB for the live preview, and the finished render shows the rest.
+     */
     constructor(opts) {
       this.canvas = document.createElement('canvas');
       const gl = this.canvas.getContext('webgl2', { premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false, powerPreference: 'high-performance' });
@@ -565,7 +596,7 @@
       // Set once, before anything is drawn. Switching a canvas between sRGB and P3 as photos change does
       // not take hold reliably (a frame can come out with the previous meaning), so a P3 canvas stays P3:
       // a wide-colour photo is drawn as it is, anything else is converted to P3 at the end of pass 2.
-      this.p3 = !!(opts && opts.p3) && 'drawingBufferColorSpace' in gl;
+      this.p3 = !!(opts && opts.p3) && 'drawingBufferColorSpace' in gl && p3Works();
       if (this.p3) gl.drawingBufferColorSpace = 'display-p3';
       this.floatOk = !!gl.getExtension('EXT_color_buffer_float');
       gl.getExtension('OES_texture_float_linear');
@@ -1056,6 +1087,7 @@
       bind(0, f1.tex, 'uP1'); bind(1, yl, 'uYl'); bind(2, yt, 'uYt'); bind(3, dc, 'uDC');
       gl.uniform1i(pr.locs.uMaskColor, P.masksNeedColor(masks) ? 1 : 0);
       gl.uniform1i(pr.locs.uToP3, this.p3 && !toPixels && !this.wideNow ? 1 : 0);
+      gl.uniform1i(pr.locs.uFromP3, !this.p3 && !toPixels && this.wideNow ? 1 : 0);
       gl.uniform3f(pr.locs.uUngain, Math.max(1e-4, gr * em), Math.max(1e-4, gg * em), Math.max(1e-4, gb * em));
       gl.uniform2f(pr.locs.uP1Size, outW, outH);
       gl.uniform1i(pr.locs.uHasYl, yl ? 1 : 0); gl.uniform1i(pr.locs.uHasYt, yt ? 1 : 0); gl.uniform1i(pr.locs.uHasDC, dc ? 1 : 0);

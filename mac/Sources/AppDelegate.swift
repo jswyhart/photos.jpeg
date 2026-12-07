@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var rendererReady = false
     private var pendingOpen: [String] = []
     private var terminating = false
+    private var testServer: TestServer?
+    private var testActivity: NSObjectProtocol?
+    var isRendererReady: Bool { rendererReady }
 
     // MARK: Launch
 
@@ -17,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Storage.shared.prepare()
 
         let config = WKWebViewConfiguration()
+        // a run on a scratch catalog (TestSupport.swift) keeps the page's own storage out of the real one's
+        if TestEnv.isolated { config.websiteDataStore = .nonPersistent() }
         config.setURLSchemeHandler(SchemeHandler(), forURLScheme: "pj")
         let content = WKUserContentController()
         bridge = Bridge(app: self)
@@ -27,6 +32,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         config.userContentController = content
         config.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        if TestEnv.port != nil {
+            // under test the window is usually behind what is being worked on: a covered page's timers are slowed to a
+            // crawl and the app is napped, which turns a two-second export into half an hour
+            let prefs = config.preferences
+            let keys: [(String, String)] = [("hiddenPageDOMTimerThrottlingEnabled", "_setHiddenPageDOMTimerThrottlingEnabled:"),
+                                            ("hiddenPageDOMTimerThrottlingAutoIncreases", "_setHiddenPageDOMTimerThrottlingAutoIncreases:"),
+                                            ("pageVisibilityBasedProcessSuppressionEnabled", "_setPageVisibilityBasedProcessSuppressionEnabled:")]
+            for (key, setter) in keys {
+                if prefs.responds(to: NSSelectorFromString(setter)) { prefs.setValue(false, forKey: key) }
+            }
+            testActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "automated tests")
+        }
         // Video: play graded clips (with sound) without an extra click, and let the page decode via WebCodecs
         config.mediaTypesRequiringUserActionForPlayback = []
 
@@ -45,17 +62,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.center()
-        window.setFrameAutosaveName("photos.jpeg.main")
+        if !TestEnv.isolated { window.setFrameAutosaveName("photos.jpeg.main") }
         window.tabbingMode = .disallowed
 
         MenuBuilder.install(target: self)
         // Drop any cached copy of the interface from a previous build before loading.
         let cacheTypes: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
-        WKWebsiteDataStore.default().removeData(ofTypes: cacheTypes, modifiedSince: .distantPast) { [weak self] in
+        config.websiteDataStore.removeData(ofTypes: cacheTypes, modifiedSince: .distantPast) { [weak self] in
             self?.web.load(URLRequest(url: URL(string: "pj://app/index.html")!, cachePolicy: .reloadIgnoringLocalCacheData))
         }
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if let port = TestEnv.port {
+            // under test: show the window without taking the keyboard from what is being worked on
+            testServer = TestServer(port: port, app: self)
+            window.orderFrontRegardless()
+        } else {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -149,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func reloadUI(_ sender: Any?) {
         let cacheTypes: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
-        WKWebsiteDataStore.default().removeData(ofTypes: cacheTypes, modifiedSince: .distantPast) { [weak self] in
+        web.configuration.websiteDataStore.removeData(ofTypes: cacheTypes, modifiedSince: .distantPast) { [weak self] in
             self?.web.reloadFromOrigin()
         }
     }
