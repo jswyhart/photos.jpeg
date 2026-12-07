@@ -29,6 +29,7 @@ final class Storage {
     private var dailyBackupDone = false
 
     private init() {
+        if let dir = TestEnv.dataDir { root = dir; return }      // tests and development: see TestSupport.swift
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         root = support.appendingPathComponent("photos.jpeg", isDirectory: true)
     }

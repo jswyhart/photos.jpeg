@@ -2,7 +2,14 @@
 
 ## Unreleased
 
+**Fixed**
+- macOS: the picture no longer changes colour while a slider is dragged — the live preview came out paler than the finished picture, because the Mac's web view ignores the Display P3 mark on the graphics card's canvas
+- macOS, Layers: soft brush edges (healing, retouch), Feather, Expand and Contract of a selection, Stroke, the soft edge of a content-aware fill, adjustment layers and depth blur now work — the Mac's web view has no canvas filters, so all of these came out unfiltered or did nothing
+- Photos saved in Display P3 by iPhones and Macs are recognised as wide colour (their colour profile writes its name in a way that was not looked for)
+- macOS: no crash when the app is started by opening files
+
 **Changed**
+- The automated tests run on the Mac too (`tests/run.sh`)
 - Lytro Illum photos use the calibration the camera stores in each file (firmware 2): the white picture taken through the same lens setting evens out the darker corners and each lens's own brightness, and lines the lens grid up exactly even in dark scenes (night shots were off by several pixels)
 - Lytro photos: stuck sensor pixels no longer show as coloured specks
 - Lytro photos: with the depth model installed, depth is filled in where the light field alone cannot tell — smooth or dark areas — so All in focus no longer shows seams, the depth map is clean, and Click to focus works on plain surfaces. Develop → Light Field offers the download (once, shared with Layers → Depth Blur)

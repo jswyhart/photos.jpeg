@@ -442,7 +442,8 @@ windows/           Native Windows app (C#: WinForms + WebView2 + Windows Imaging
   Updater.cs         Update check against a hosted manifest (<UpdateUrl>: the GitHub releases)
   installer/         The Setup / Uninstall program (.NET Framework 4.8, part of Windows)
   SystemImage.cs     Windows Imaging Component fallback decoder
-tests/             Automated tests for the Windows app: testsun.ps1 (see its header; uses a scratch catalog)
+tests/             Automated tests: tests/run.ps1 for the Windows app, tests/run.sh for the macOS app (see their headers; both use a scratch catalog)
+un.ps1 (see its header; uses a scratch catalog)
 src/index.html     UI shell
 src/css/app.css    Styles
 src/js/pipeline.js Image-processing engine (geometry, tone, color, detail, effects, masks, spots)
